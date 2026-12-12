@@ -422,8 +422,19 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
 
   var currentMainWebView: WKWebView? { mainWebView }
 
-  private static let safariUserAgent =
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+  /// Safari-style UA (embedded WKWebView UAs lack "Version/… Safari", which some sign-ins such as Google reject).
+  /// On iOS 17+ keep the fixed Safari 17.5 string. On older systems report the real OS / Safari version:
+  /// claiming Safari 17.5 on an iOS 15/16 WebKit makes sites serve code and CSS that engine cannot run
+  /// (unreadable dark pages, blank screen after sign-in).
+  private static let safariUserAgent: String = {
+    if #available(iOS 17.0, *) {
+      return "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"
+    }
+    let v = ProcessInfo.processInfo.operatingSystemVersion
+    let os = v.patchVersion > 0 ? "\(v.majorVersion)_\(v.minorVersion)_\(v.patchVersion)" : "\(v.majorVersion)_\(v.minorVersion)"
+    let safari = "\(v.majorVersion).\(v.minorVersion)"
+    return "Mozilla/5.0 (iPhone; CPU iPhone OS \(os) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(safari) Mobile/15E148 Safari/604.1"
+  }()
 
   init(initialSpec: MobileAccountSessionSpec) {
     self.currentSpec = initialSpec
