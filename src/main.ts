@@ -534,8 +534,9 @@ async function renderPdfPagesFromBytes(
 
   const taskPromise = (async () => {
     const [pdfjs, workerMod] = await Promise.all([
-      import("pdfjs-dist"),
-      import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+      // legacy build ships core-js polyfills; the worker is re-bundled by Vite at build.target (iOS 15 WebKit)
+      import("pdfjs-dist/legacy/build/pdf.mjs"),
+      import("pdfjs-dist/legacy/build/pdf.worker.mjs?worker&url"),
     ]);
     if (!pdfWorkerConfigured) {
       pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default;

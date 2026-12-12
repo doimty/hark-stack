@@ -1,0 +1,55 @@
+name: iOS build (manual)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/ios15-compat"]
+
+jobs:
+  ios:
+    name: iOS (Unsigned IPA, iOS 15+)
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: src-tauri/mobile-sing-box/go.sum
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - name: Ensure iOS CLI dependencies
+        run: |
+          for pkg in xcodegen libimobiledevice cocoapods; do
+            brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
+          done
+      - run: npm ci
+      - name: Build unsigned iOS IPA
+        run: bash scripts/build-ios-ipa.sh
+      - name: Check deployment target
+        run: |
+          set -e
+          cd src-tauri/target/ios
+          rm -rf chk && mkdir chk && cd chk && unzip -q ../account-manager-ios-unsigned.ipa
+          plist=$(find Payload -maxdepth 2 -name Info.plist | head -n1)
+          plutil -p "$plist" | grep -E "MinimumOSVersion|CFBundleShortVersionString"
+          bin=$(find Payload -maxdepth 2 -type f -perm -111 -name AccountManager | head -n1)
+          otool -l "$bin" | grep -A4 LC_BUILD_VERSION | head -n 8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-ipa-ios15
+          path: src-tauri/target/ios/account-manager-ios-unsigned.ipa
+          if-no-files-found: error

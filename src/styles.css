@@ -11557,7 +11557,9 @@ body.wx-col-resizing * {
 }
 
 .ai-note-toggle-row.is-on {
+  border-color: var(--border); /* iOS 15 fallback (no color-mix before Safari 16.2) */
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--card-bg, var(--surface)); /* iOS 15 fallback (no color-mix before Safari 16.2) */
   background: color-mix(in srgb, var(--accent) 7%, var(--card-bg, var(--surface)));
 }
 
@@ -11590,6 +11592,7 @@ body.wx-col-resizing * {
 .ai-note-action-card {
   border-radius: 8px;
   border: 1px solid var(--border);
+  background: var(--surface); /* iOS 15 fallback (no color-mix before Safari 16.2) */
   background: color-mix(in srgb, var(--bg) 70%, var(--surface));
   padding: 7px 9px;
   display: flex;
@@ -11598,15 +11601,19 @@ body.wx-col-resizing * {
 }
 
 .ai-note-action-card.is-pending {
+  border-color: var(--border); /* iOS 15 fallback (no color-mix before Safari 16.2) */
   border-color: color-mix(in srgb, #e69d24 55%, var(--border));
+  background: var(--surface); /* iOS 15 fallback (no color-mix before Safari 16.2) */
   background: color-mix(in srgb, #e69d24 8%, var(--surface));
 }
 
 .ai-note-action-card.is-executed {
+  border-color: var(--border); /* iOS 15 fallback (no color-mix before Safari 16.2) */
   border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
 }
 
 .ai-note-action-card.is-error {
+  border-color: var(--border); /* iOS 15 fallback (no color-mix before Safari 16.2) */
   border-color: color-mix(in srgb, #e05252 50%, var(--border));
 }
 

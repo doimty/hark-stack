@@ -5,6 +5,11 @@ export type AppLanguage = "zh-CN" | "en";
 const LANGUAGE_STORAGE_KEY = "maam_language";
 const translations: Readonly<Record<string, string>> = english;
 
+// Object.hasOwn needs Safari/iOS 15.4+; keep iOS 15.0–15.3 working.
+function hasOwnKey(obj: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
+
 function loadLanguage(): AppLanguage {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
@@ -51,12 +56,12 @@ function interpolate(message: string, values: MessageValue[]): string {
 }
 
 export function t(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? translations[source] : source;
+  const message = language === "en" && hasOwnKey(translations, source) ? translations[source] : source;
   return interpolate(message, values);
 }
 
 export function tHtml(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? escapeHtml(translations[source]) : source;
+  const message = language === "en" && hasOwnKey(translations, source) ? escapeHtml(translations[source]) : source;
   return interpolate(message, values);
 }
 
@@ -497,10 +502,10 @@ export function tBackend(source: string): string {
     return source;
   }
   const trimmed = source.trim();
-  if (Object.hasOwn(translations, trimmed)) {
+  if (hasOwnKey(translations, trimmed)) {
     return translations[trimmed];
   }
-  if (Object.hasOwn(BACKEND_EXACT_EN, trimmed)) {
+  if (hasOwnKey(BACKEND_EXACT_EN, trimmed)) {
     return BACKEND_EXACT_EN[trimmed];
   }
   for (const [re, formatter] of BACKEND_PATTERN_RULES) {
