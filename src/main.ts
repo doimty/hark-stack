@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+// must stay first: runtime polyfills core-js does not cover (iOS 15/16 WebKit)
 import "./legacy-polyfills";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
