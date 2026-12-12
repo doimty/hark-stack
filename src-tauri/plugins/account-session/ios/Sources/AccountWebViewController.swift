@@ -436,6 +436,17 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     return "Mozilla/5.0 (iPhone; CPU iPhone OS \(os) like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/\(safari) Mobile/15E148 Safari/604.1"
   }()
 
+  /// iOS 15/16 WebKit lacks runtime APIs current sites use (Object.hasOwn, .at, structuredClone,
+  /// Promise.withResolvers, …), which leaves pages blank. Inject core-js + extras before page scripts,
+  /// in every frame. core-js only fills what is missing. iOS 17+ is left untouched.
+  private static func addLegacyPolyfills(to controller: WKUserContentController) {
+    if #available(iOS 17.0, *) { return }
+    if controller.userScripts.contains(where: { $0.source == WebViewPolyfills.source }) { return }
+    controller.addUserScript(
+      WKUserScript(source: WebViewPolyfills.source, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+    )
+  }
+
   init(initialSpec: MobileAccountSessionSpec) {
     self.currentSpec = initialSpec
     super.init(nibName: nil, bundle: nil)
@@ -672,6 +683,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
     } else {
       config.preferences.javaScriptEnabled = true
     }
+    Self.addLegacyPolyfills(to: config.userContentController)
     config.userContentController.addUserScript(
       WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
     )
@@ -1046,6 +1058,7 @@ final class AccountWebViewController: UIViewController, WKNavigationDelegate, WK
       return nil
     }
     closePopupWebView()
+    Self.addLegacyPolyfills(to: configuration.userContentController)
     configuration.userContentController.addUserScript(
       WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
     )
