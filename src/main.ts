@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import "./legacy-polyfills";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
@@ -534,15 +535,20 @@ async function renderPdfPagesFromBytes(
 
   const taskPromise = (async () => {
     const [pdfjs, workerMod] = await Promise.all([
-      // legacy build ships core-js polyfills; the worker is re-bundled by Vite at build.target (iOS 15 WebKit)
+      // legacy build + our polyfills (src/legacy-polyfills.ts, also loaded first in the worker) for iOS 15/16 WebKit
       import("pdfjs-dist/legacy/build/pdf.mjs"),
-      import("pdfjs-dist/legacy/build/pdf.worker.mjs?worker&url"),
+      import("./pdf-worker.ts?worker&url"),
     ]);
     if (!pdfWorkerConfigured) {
       pdfjs.GlobalWorkerOptions.workerSrc = workerMod.default;
       pdfWorkerConfigured = true;
     }
-    const loadingTask = pdfjs.getDocument({ data: bytes });
+    const loadingTask = pdfjs.getDocument({
+      data: bytes,
+      // iOS < 16.4 has no OffscreenCanvas / ImageDecoder; pdf.js would otherwise assume them
+      isOffscreenCanvasSupported: typeof OffscreenCanvas !== "undefined",
+      isImageDecoderSupported: typeof (globalThis as { ImageDecoder?: unknown }).ImageDecoder !== "undefined",
+    });
     const pages: string[] = [];
     try {
       const pdf = await loadingTask.promise;

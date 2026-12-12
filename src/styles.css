@@ -796,8 +796,14 @@ body,
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.03em;
-  background: color-mix(in srgb, var(--accent, #2563eb) 14%, transparent);
+  background: rgba(0, 100, 224, 0.14);
   color: var(--accent, #2563eb);
+}
+
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .group-media-ext-badge {
+    background: color-mix(in srgb, var(--accent, #2563eb) 14%, transparent);
+  }
 }
 
 .group-media-doc-meta {
@@ -1401,7 +1407,23 @@ body,
   color: var(--online);
 }
 
-.copy-cookie-btn:is(:hover, :focus-visible, .copied)::after {
+.copy-cookie-btn:is(:hover, .copied)::after {
+  content: attr(data-copy-label);
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: calc(100% + 5px);
+  transform: translateY(-50%);
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: var(--text-main);
+  color: #ffffff;
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.copy-cookie-btn:focus-visible::after {
   content: attr(data-copy-label);
   position: absolute;
   z-index: 1;
@@ -3385,7 +3407,12 @@ body,
   background: rgba(15, 23, 42, 0.45);
 }
 
-:root[data-theme="dark"] .copy-cookie-btn:is(:hover, :focus-visible, .copied)::after {
+:root[data-theme="dark"] .copy-cookie-btn:is(:hover, .copied)::after {
+  background: #0b101b;
+  border: 1px solid var(--border-strong);
+}
+
+:root[data-theme="dark"] .copy-cookie-btn:focus-visible::after {
   background: #0b101b;
   border: 1px solid var(--border-strong);
 }
@@ -4106,8 +4133,14 @@ body,
   border-radius: 4px;
   font-size: 10px;
   font-weight: 700;
-  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  background: rgba(0, 100, 224, 0.16);
   color: var(--primary);
+}
+
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .group-attach-kind-pill {
+    background: color-mix(in srgb, var(--primary) 16%, transparent);
+  }
 }
 
 .md-link {
@@ -5017,7 +5050,12 @@ body,
   left: 0;
 }
 
-.group-pin-icon-btn:hover::after,
+.group-pin-icon-btn:hover::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* kept separate: Safari < 15.4 drops a whole selector list containing :focus-visible */
 .group-pin-icon-btn:focus-visible::after {
   opacity: 1;
   transform: translateY(0);
@@ -9729,6 +9767,7 @@ body,
 :root[data-platform="ios"] body,
 :root[data-platform="ios"] #app {
   height: 100%;
+  min-height: 100vh;
   min-height: 100lvh;
   background: #ededed;
 }
@@ -11557,10 +11596,15 @@ body.wx-col-resizing * {
 }
 
 .ai-note-toggle-row.is-on {
-  border-color: var(--border); /* iOS 15 fallback (no color-mix before Safari 16.2) */
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: var(--card-bg, var(--surface)); /* iOS 15 fallback (no color-mix before Safari 16.2) */
-  background: color-mix(in srgb, var(--accent) 7%, var(--card-bg, var(--surface)));
+  border-color: var(--border);
+  background: var(--card-bg, var(--surface));
+}
+
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .ai-note-toggle-row.is-on {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+    background: color-mix(in srgb, var(--accent) 7%, var(--card-bg, var(--surface)));
+  }
 }
 
 .ai-note-toggle-text {
@@ -11592,29 +11636,49 @@ body.wx-col-resizing * {
 .ai-note-action-card {
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: var(--surface); /* iOS 15 fallback (no color-mix before Safari 16.2) */
-  background: color-mix(in srgb, var(--bg) 70%, var(--surface));
+  background: var(--surface);
   padding: 7px 9px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .ai-note-action-card {
+    background: color-mix(in srgb, var(--bg) 70%, var(--surface));
+  }
+}
+
 .ai-note-action-card.is-pending {
-  border-color: var(--border); /* iOS 15 fallback (no color-mix before Safari 16.2) */
-  border-color: color-mix(in srgb, #e69d24 55%, var(--border));
-  background: var(--surface); /* iOS 15 fallback (no color-mix before Safari 16.2) */
-  background: color-mix(in srgb, #e69d24 8%, var(--surface));
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .ai-note-action-card.is-pending {
+    border-color: color-mix(in srgb, #e69d24 55%, var(--border));
+    background: color-mix(in srgb, #e69d24 8%, var(--surface));
+  }
 }
 
 .ai-note-action-card.is-executed {
-  border-color: var(--border); /* iOS 15 fallback (no color-mix before Safari 16.2) */
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-color: var(--border);
+}
+
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .ai-note-action-card.is-executed {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  }
 }
 
 .ai-note-action-card.is-error {
-  border-color: var(--border); /* iOS 15 fallback (no color-mix before Safari 16.2) */
-  border-color: color-mix(in srgb, #e05252 50%, var(--border));
+  border-color: var(--border);
+}
+
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .ai-note-action-card.is-error {
+    border-color: color-mix(in srgb, #e05252 50%, var(--border));
+  }
 }
 
 .ai-note-action-head {
@@ -11629,8 +11693,14 @@ body.wx-col-resizing * {
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: rgba(0, 100, 224, 0.14);
   color: var(--accent);
+}
+
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .ai-note-kind-badge {
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
 }
 
 .ai-note-action-title {
@@ -11653,18 +11723,36 @@ body.wx-col-resizing * {
 }
 
 .ai-note-status-badge.is-executed {
-  background: color-mix(in srgb, #18a058 16%, transparent);
+  background: rgba(24, 160, 88, 0.16);
   color: #18a058;
 }
 
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .ai-note-status-badge.is-executed {
+    background: color-mix(in srgb, #18a058 16%, transparent);
+  }
+}
+
 .ai-note-status-badge.is-pending {
-  background: color-mix(in srgb, #d98218 18%, transparent);
+  background: rgba(217, 130, 24, 0.18);
   color: #d98218;
 }
 
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .ai-note-status-badge.is-pending {
+    background: color-mix(in srgb, #d98218 18%, transparent);
+  }
+}
+
 .ai-note-status-badge.is-error {
-  background: color-mix(in srgb, #d94343 16%, transparent);
+  background: rgba(217, 67, 67, 0.16);
   color: #d94343;
+}
+
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  .ai-note-status-badge.is-error {
+    background: color-mix(in srgb, #d94343 16%, transparent);
+  }
 }
 
 .ai-note-action-sub {

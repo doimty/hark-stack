@@ -39,15 +39,28 @@ jobs:
       - run: npm ci
       - name: Build unsigned iOS IPA
         run: bash scripts/build-ios-ipa.sh
-      - name: Check deployment target
+      - name: Check deployment target (must be 15.0)
+        shell: bash
         run: |
-          set -e
+          set -euo pipefail
           cd src-tauri/target/ios
           rm -rf chk && mkdir chk && cd chk && unzip -q ../account-manager-ios-unsigned.ipa
-          plist=$(find Payload -maxdepth 2 -name Info.plist | head -n1)
-          plutil -p "$plist" | grep -E "MinimumOSVersion|CFBundleShortVersionString"
-          bin=$(find Payload -maxdepth 2 -type f -perm -111 -name AccountManager | head -n1)
-          otool -l "$bin" | grep -A4 LC_BUILD_VERSION | head -n 8
+          app=$(find Payload -maxdepth 1 -name '*.app' -type d | head -n1)
+          minos_plist=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")
+          echo "Info.plist MinimumOSVersion=$minos_plist"
+          [ "$minos_plist" = "15.0" ] || { echo "::error::MinimumOSVersion is $minos_plist"; exit 1; }
+          fail=0
+          while IFS= read -r -d '' f; do
+            if file "$f" | grep -q 'Mach-O'; then
+              v=$(otool -l "$f" | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print $2; exit}')
+              [ -n "$v" ] || v=$(otool -l "$f" | awk '/LC_VERSION_MIN_IPHONEOS/{b=1} b&&/version/{print $2; exit}')
+              echo "$f minos=$v"
+              if [ -n "$v" ] && [ "$(printf '%s\n15.0\n' "$v" | sort -V | tail -n1)" != "15.0" ]; then
+                echo "::error::$f requires iOS $v"; fail=1
+              fi
+            fi
+          done < <(find "$app" -type f -print0)
+          exit $fail
       - uses: actions/upload-artifact@v4
         with:
           name: ios-unsigned-ipa-ios15
