@@ -199,13 +199,13 @@ final class AccountStore {
     }
 
     @discardableResult
-    func update(id: String, _ mutate: (inout Account) -> Void) throws -> Account {
+    func update(id: String, _ mutate: (inout Account) throws -> Void) throws -> Account {
         var out: Account?
         try change(accountId: id) { data in
             guard let idx = data.accounts.firstIndex(where: { $0.id == id }) else {
                 throw StoreError(message: "账号已经移除")
             }
-            mutate(&data.accounts[idx])
+            try mutate(&data.accounts[idx])
             out = data.accounts[idx]
         }
         return out!

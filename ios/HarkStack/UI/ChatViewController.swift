@@ -35,9 +35,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private var nearBottom = true
     private var unseenCount = 0
     private var approvalExpanded = false
-    private var finderQuery: String?
-    private var finderMatches: [Int] = []
-    private var finderIndex = 0
+    private var finder = ChatFinder()
     private var lastMessageCount = 0
     private var composerBottom: NSLayoutConstraint?
     private enum SyncPhase { case idle, syncing, failed(String) }
@@ -73,7 +71,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var account: Account? { accountId.flatMap { store.account(id: $0) } }
-    private var messages: [ChatMessage] { account?.messages ?? legacyAccount?.messages ?? [] }
+    private var messages: [ChatMessage] = []
+    private var latestMessages: [ChatMessage] { account?.messages ?? legacyAccount?.messages ?? [] }
     private var busy: ChatService.BusyAction? {
         accountId.flatMap { ChatService.shared.busyAction(accountId: $0) }
     }
@@ -346,6 +345,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         unseenBadge.textAlignment = .center
         unseenBadge.layer.cornerRadius = 9
         unseenBadge.clipsToBounds = true
+        unseenBadge.isAccessibilityElement = false
         view.addSubview(unseenBadge)
         unseenBadge.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -366,6 +366,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         scrollDownButton.isHidden = !show
         unseenBadge.isHidden = !show || unseenCount == 0
         unseenBadge.text = unseenCount > 99 ? "99+" : "\(unseenCount)"
+        scrollDownButton.accessibilityValue = unseenCount > 0 ? "\(unseenCount) 条新消息" : nil
     }
 
     @objc private func storeChanged() { reload(scrollToBottom: false) }
@@ -377,6 +378,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func reload(scrollToBottom: Bool) {
+        // Row indices and cells must share one snapshot until the next reload.
+        messages = latestMessages
         // Cache the session cookie once per reload; cellForRow must not
         // hit the keychain for every cell.
         if let account, !account.expired {
@@ -455,8 +458,12 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         }
         lastMessageCount = newCount
         tableView.reloadData()
-        if scrollToBottom || nearBottom {
-            DispatchQueue.main.async { [weak self] in self?.scrollToBottom(animated: false) }
+        if finder.query == nil && (scrollToBottom || nearBottom) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.finder.query == nil,
+                      !self.tableView.isDragging, !self.tableView.isDecelerating else { return }
+                self.scrollToBottom(animated: false)
+            }
         }
         updateScrollDown()
     }
@@ -503,7 +510,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         let distance = scrollView.contentSize.height
-            - scrollView.contentOffset.y - scrollView.bounds.height
+            - scrollView.contentOffset.y - scrollView.bounds.height + scrollView.adjustedContentInset.bottom
         nearBottom = distance < 80
         if nearBottom { unseenCount = 0 }
         updateScrollDown()
@@ -583,7 +590,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         do {
             _ = try await ChatService.shared.sync(accountId: accountId)
             syncPhase = .idle
-            reload(scrollToBottom: !messages.isEmpty)
+            reload(scrollToBottom: false)
         } catch {
             let text = (error as? HarkError)?.message ?? String(describing: error)
             syncPhase = .failed(text)
@@ -635,7 +642,9 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         composerBottom?.constant = -overlap
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         UIView.animate(withDuration: duration) { self.view.layoutIfNeeded() }
-        if overlap > 0 { scrollToBottom(animated: false) }
+        if overlap > 0, inputField.isFirstResponder, nearBottom, finder.query == nil {
+            scrollToBottom(animated: false)
+        }
     }
 
     // MARK: composer
@@ -727,6 +736,9 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
                     accountId: accountId, text: text, files: files
                 ) { [self] id in
                     pendingID = id
+                    // Explicit send follows the new message, unlike background sync.
+                    finder = ChatFinder()
+                    reload(scrollToBottom: true)
                     inputField.text = ""
                     pendingFiles = []
                     refreshAttachmentStrip()
@@ -875,29 +887,32 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     // MARK: finder
 
     @objc private func finderTapped() {
+        let priorQuery = finder.query
         let alert = UIAlertController(title: "搜索当前对话", message: nil, preferredStyle: .alert)
         alert.addTextField { field in
+            field.text = priorQuery
             field.placeholder = "搜索当前对话"
             field.accessibilityLabel = "搜索当前对话"
         }
-        alert.addAction(UIAlertAction(title: "搜索", style: .default) { [weak self] _ in
-            guard let self else { return }
-            let query = alert.textFields?.first?.text ?? ""
-            self.finderQuery = query.isEmpty ? nil : query
-            self.finderMatches = self.messages.enumerated()
-                .filter { $0.element.content.localizedCaseInsensitiveContains(query) }
-                .map(\.offset)
-            self.finderIndex = 0
-            self.reload(scrollToBottom: false)
-            if self.finderMatches.isEmpty {
-                Toast.show(query.isEmpty ? "输入关键词搜索" : "无结果", isError: false, in: self.view)
-            } else {
-                Toast.show("1 / \(self.finderMatches.count)", isError: false, in: self.view)
-                self.scrollToMessage(index: self.finderMatches[0])
+        func searchAction(_ title: String, backwards: Bool) -> UIAlertAction {
+            UIAlertAction(title: title, style: .default) { [weak self, weak alert] _ in
+                guard let self else { return }
+                let input = alert?.textFields?.first?.text ?? ""
+                let snapshot = self.messages
+                let target = self.finder.advance(input, in: snapshot, backwards: backwards)
+                self.tableView.reloadData()
+                Toast.show(self.finder.status, isError: false, in: self.view)
+                if let target { self.scrollToMessage(index: target) }
             }
-        })
+        }
+        let forward = searchAction(priorQuery == nil ? "搜索" : "下一条匹配", backwards: false)
+        alert.addAction(forward)
+        alert.preferredAction = forward
+        if priorQuery != nil {
+            alert.addAction(searchAction("上一条匹配", backwards: true))
+        }
         alert.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
-            self?.finderQuery = nil
+            self?.finder = ChatFinder()
             self?.reload(scrollToBottom: false)
         })
         present(alert, animated: true)
@@ -938,7 +953,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             let cell = tableView.dequeueReusableCell(withIdentifier: "message", for: indexPath) as! MessageCell
             let message = messages[index]
             cell.configure(message: message, groupFirst: first, groupLast: last,
-                           legacy: legacyAccount != nil, highlight: finderQuery,
+                           legacy: legacyAccount != nil, highlight: finder.query,
                            cookieHeader: cachedCookieHeader)
             cell.onAlert = { [weak self] in self?.showMessageSheet(message: message) }
             cell.onLink = { [weak self] url in self?.openLink(url) }
@@ -975,9 +990,10 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
               let index = gesture.view?.tag,
               messages.indices.contains(index),
               !messages[index].content.isEmpty else { return }
+        let selectedText = messages[index].content
         let sheet = SheetViewController(title: "消息")
         sheet.addAction(title: "复制文本", style: .normal) { [weak sheet] in
-            UIPasteboard.general.string = self.messages[index].content
+            UIPasteboard.general.string = selectedText
             sheet?.updateActionTitle(at: 0, title: "已复制")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                 sheet?.dismiss(animated: true)
@@ -998,13 +1014,17 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         guard let accountId, let clientId = message.clientId else { return }
         let sheet = SheetViewController(title: "这条消息未确认送达")
         let body = UILabel()
-        body.text = "它可能已经发到服务器，也可能没有。重试可能造成重复发送；删除只删本地记录。"
+        let idle = busy == nil
+        let canRetry = (try? ChatService.retryPrompt(message)) != nil
+        body.text = canRetry
+            ? "消息可能已送达，重试可能重复发送。删除只移除本地记录。"
+            : "请先同步确认是否已送达。原附件未保留，如需重发，请重新选择附件。删除只移除本地记录。"
         body.font = .systemFont(ofSize: 14)
         body.textColor = Theme.text2
         body.textAlignment = .center
         body.numberOfLines = 0
         sheet.setContent(body)
-        sheet.addAction(title: "重试发送", style: .normal) { [weak self, weak sheet] in
+        sheet.addAction(title: "重试发送", style: .normal, enabled: idle && canRetry) { [weak self, weak sheet] in
             sheet?.dismiss(animated: true) {
                 guard let self else { return }
                 Task {
@@ -1024,7 +1044,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
                 }
             }
         }
-        sheet.addAction(title: "删除本地", style: .danger) { [weak self, weak sheet] in
+        sheet.addAction(title: "删除本地", style: .danger, enabled: idle) { [weak self, weak sheet] in
             do {
                 try ChatService.shared.discardMessage(accountId: accountId, clientId: clientId)
             } catch let e as HarkError {
@@ -1286,5 +1306,34 @@ enum AttachmentReader {
         }
         guard !data.isEmpty else { throw invalid }
         return data
+    }
+}
+
+struct ChatFinder {
+    private(set) var query: String?
+    private(set) var status = "输入关键词搜索"
+    private var position: Int?
+
+    mutating func advance(_ input: String, in messages: [ChatMessage], backwards: Bool = false) -> Int? {
+        let term = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else {
+            self = ChatFinder()
+            return nil
+        }
+        let matches = messages.indices.filter {
+            (messages[$0].content as NSString).range(of: term, options: .caseInsensitive).location != NSNotFound
+        }
+        let previous = query == term ? position : nil
+        query = term
+        guard !matches.isEmpty else {
+            position = nil
+            status = "无结果"
+            return nil
+        }
+        let step = backwards ? matches.count - 1 : 1
+        let next = previous.map { ($0 + step) % matches.count } ?? 0
+        position = next
+        status = "\(next + 1) / \(matches.count)"
+        return matches[next]
     }
 }

@@ -250,6 +250,68 @@ final class ProtocolParsingTests: XCTestCase {
 }
 
 final class ReliabilityTests: XCTestCase {
+    func testDiscardPreservesLatestReplyAndRollsBackRejectedChange() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AccountStore(directory: dir)
+        let id = UUID().uuidString.lowercased()
+        let pending = ChatMessage.pendingUser(clientId: "a", content: "one", retryText: "one")
+        var synced = ChatMessage.pendingUser(clientId: "b", content: "two", retryText: "two")
+        synced.state = .synced
+        let reply = ChatMessage.assistant(content: "new")
+        try store.insert(Account(id: id, alias: "Test", email: "", subject: "fixture",
+                                 expired: false, quota: nil, messages: [pending, synced], threadUrl: nil, approval: nil))
+        try store.update(id: id) { $0.messages.append(reply) }
+        try store.update(id: id) { try MessageMerge.discardMessage(&$0.messages, clientId: "a") }
+        let file = dir.appendingPathComponent("hark-v1.json")
+        let before = try Data(contentsOf: file)
+        XCTAssertThrowsError(try store.update(id: id) { account in
+            account.messages.removeLast()
+            try MessageMerge.discardMessage(&account.messages, clientId: "b")
+        })
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        XCTAssertEqual(store.account(id: id)?.messages, [synced, reply])
+        XCTAssertEqual(AccountStore(directory: dir).account(id: id)?.messages, [synced, reply])
+    }
+
+    func testFinderCyclesOnlyAcrossMatchingMessages() {
+        var finder = ChatFinder()
+        let rows = ["Hark Hark", "其他", "hark"].map { ChatMessage.assistant(content: $0) }
+        XCTAssertEqual(finder.advance(" Hark ", in: rows), 0)
+        XCTAssertEqual(finder.status, "1 / 2")
+        XCTAssertEqual(finder.advance("Hark", in: rows), 2)
+        XCTAssertEqual(finder.advance("Hark", in: rows), 0)
+        XCTAssertEqual(finder.advance("其他", in: rows), 1)
+        XCTAssertEqual(finder.advance("Hark", in: rows), 0)
+        XCTAssertEqual(finder.advance("Hark", in: [rows[0]]), 0)
+        XCTAssertNil(finder.advance("Hark", in: []))
+        XCTAssertEqual(finder.status, "无结果")
+        XCTAssertNil(finder.advance(" \n", in: rows))
+        XCTAssertNil(finder.query)
+        XCTAssertEqual(finder.status, "输入关键词搜索")
+    }
+
+    func testFinderPreviousWrapsAndHandlesShrinkingResults() {
+        var finder = ChatFinder()
+        let rows = ["abc", "b", "ab", "a"].map { ChatMessage.assistant(content: $0) }
+        XCTAssertEqual(finder.advance("a", in: rows), 0)
+        XCTAssertEqual(finder.advance("a", in: rows, backwards: true), 3)
+        XCTAssertEqual(finder.status, "3 / 3")
+        XCTAssertEqual(finder.advance("a", in: rows, backwards: true), 2)
+        XCTAssertEqual(finder.advance("a", in: [rows[0]], backwards: true), 0)
+        XCTAssertNil(finder.advance("a", in: [], backwards: true))
+        XCTAssertEqual(finder.advance("b", in: rows, backwards: true), 0)
+    }
+
+    func testQuotaRefreshFeedback() {
+        let message = QuotaRefreshFeedback.message
+        XCTAssertNil(message(3, 0, nil))
+        XCTAssertEqual(message(0, 0, nil), "暂无可刷新的账号")
+        XCTAssertEqual(message(3, 1, "超时"), "已更新 2 个账号，1 个失败")
+        XCTAssertEqual(message(1, 1, "超时"), "超时")
+        XCTAssertEqual(message(2, 2, nil), "额度更新失败，请稍后重试")
+    }
+
     func testAccountStoreMissingFileAllowsFirstWrite() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

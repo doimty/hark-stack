@@ -326,15 +326,30 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         host.present(sheet, animated: true)
     }
 
+    private var refreshingQuota = false
+
     @objc private func pullRefresh() {
-        let targets = store.accounts.filter { !$0.expired }
-        Task {
-            for account in targets {
-                _ = try? await ChatService.shared.refreshQuota(accountId: account.id)
+        guard !refreshingQuota else { return }
+        refreshingQuota = true
+        let ids = store.accounts.filter { !$0.expired }.map(\.id)
+        Task { @MainActor in
+            defer {
+                refreshingQuota = false
+                tableView.refreshControl?.endRefreshing()
+                reload()
             }
-            DispatchQueue.main.async { [weak self] in
-                self?.tableView.refreshControl?.endRefreshing()
-                self?.reload()
+            var failures = 0
+            var firstReason: String?
+            for id in ids {
+                do {
+                    _ = try await ChatService.shared.refreshQuota(accountId: id)
+                } catch {
+                    failures += 1
+                    if failures == 1 { firstReason = (error as? HarkError)?.message }
+                }
+            }
+            if let message = QuotaRefreshFeedback.message(total: ids.count, failures: failures, reason: firstReason) {
+                Toast.show(message, isError: failures > 0, in: view)
             }
         }
     }
@@ -737,5 +752,14 @@ extension UIViewController {
             .compactMap { ($0 as? UINavigationController)?.viewControllers.first
                 as? AccountListViewController }
             .first
+    }
+}
+
+enum QuotaRefreshFeedback {
+    static func message(total: Int, failures: Int, reason: String?) -> String? {
+        guard total > 0 else { return "暂无可刷新的账号" }
+        guard failures > 0 else { return nil }
+        if failures == total { return reason ?? "额度更新失败，请稍后重试" }
+        return "已更新 \(total - failures) 个账号，\(failures) 个失败"
     }
 }

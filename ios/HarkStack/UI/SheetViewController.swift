@@ -28,9 +28,11 @@ final class SheetViewController: UIViewController {
         if isViewLoaded { rebuild() }
     }
 
-    func addAction(title: String, style: ActionStyle, handler: @escaping () -> Void) {
+    func addAction(title: String, style: ActionStyle, enabled: Bool = true, handler: @escaping () -> Void) {
         let button = UIButton(type: .system)
         button.setTitle(title, for: .normal)
+        button.isEnabled = enabled
+        button.alpha = enabled ? 1 : 0.45
         button.titleLabel?.font = .systemFont(
             ofSize: 17, weight: (style == .strong || style == .dangerStrong) ? .semibold : .regular)
         button.setTitleColor((style == .danger || style == .dangerStrong) ? Theme.danger : Theme.accent,

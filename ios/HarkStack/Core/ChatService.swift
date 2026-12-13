@@ -335,12 +335,12 @@ final class ChatService {
     }
 
     func discardMessage(accountId: String, clientId: String) throws {
-        guard var account = store.account(id: accountId) else {
-            throw HarkError("账号不存在或为只读记录")
+        guard busyAction(accountId: accountId) == nil else {
+            throw HarkError("请等待当前操作完成")
         }
-        try MessageMerge.discardMessage(&account.messages, clientId: clientId)
-        let messages = account.messages
-        try store.update(id: accountId) { $0.messages = messages }
+        try store.update(id: accountId) { account in
+            try MessageMerge.discardMessage(&account.messages, clientId: clientId)
+        }
     }
 
     @discardableResult
