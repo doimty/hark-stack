@@ -17,6 +17,10 @@ targets:
     platform: iOS
     sources:
       - path: HarkStack
+    dependencies:
+      - sdk: WebKit.framework
+      - sdk: AuthenticationServices.framework
+      - sdk: Security.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.doimty.harkstack
