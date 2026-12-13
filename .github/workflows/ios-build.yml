@@ -3,7 +3,7 @@ name: Hark · iOS 15
 on:
   workflow_dispatch:
   push:
-    branches: ["refactor/hark-ios15"]
+    branches: ["main"]
 
 jobs:
   ios:
