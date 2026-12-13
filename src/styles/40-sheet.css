@@ -1,0 +1,50 @@
+/* Modal layer: action sheets and alerts over a dimming shade. */
+#overlay { position: absolute; inset: 0; z-index: 50; pointer-events: none; }
+#overlay .shade {
+  position: absolute; inset: 0; background: var(--shade);
+  opacity: 0; transition: opacity 300ms ease; pointer-events: auto;
+}
+#overlay .sheet-wrap {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  padding: 0 8px calc(8px + env(safe-area-inset-bottom));
+  transform: translateY(105%); transition: transform 300ms cubic-bezier(.2,.9,.3,1);
+  pointer-events: auto; max-height: 92%; display: flex; flex-direction: column;
+}
+body.kb #overlay .sheet-wrap { padding-bottom: 8px; }
+#overlay.open .shade { opacity: 1; }
+#overlay.open .sheet-wrap { transform: translateY(0); }
+.sheet {
+  background: var(--sheet-bg); border-radius: 14px; overflow-y: auto;
+  -webkit-overflow-scrolling: touch; padding: 18px 16px 16px;
+}
+.sheet h2 {
+  font-size: 17px; line-height: 22px; font-weight: 600; text-align: center;
+  margin: 0 24px 6px; word-break: break-word;
+}
+.sheet .sheet-body-text {
+  font-size: 14px; line-height: 19px; color: var(--text-2);
+  text-align: center; margin: 0 8px 14px;
+}
+.sheet-actions { margin-top: 10px; background: var(--bg); border-radius: 12px; overflow: hidden; }
+.sheet-action {
+  width: 100%; min-height: 52px; padding: 13px 16px; position: relative;
+  font-size: 17px; line-height: 22px; color: var(--accent); text-align: center;
+  background: var(--bg);
+}
+.sheet-action:active { background: var(--cell-press); }
+.sheet-action + .sheet-action::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0;
+  height: .5px; background: var(--sep);
+}
+.sheet-action-danger { color: var(--danger); }
+.sheet-action-strong { font-weight: 600; }
+.sheet-cancel { margin-top: 8px; font-weight: 600; border-radius: 12px; }
+.sheet input[type="text"], .sheet textarea {
+  display: block; width: 100%; background: var(--bg); border-radius: 10px;
+  padding: 11px 12px; font-size: 17px; outline: none; resize: none;
+  box-shadow: inset 0 0 0 .5px var(--sep);
+}
+.sheet textarea.export-text { height: 36vh; font-size: 14px; line-height: 19px; }
+.sheet .choices { margin-top: 12px; }
+.sheet .primary, .sheet .alt { margin-top: 12px; }
+.sheet .login-note { margin-top: 12px; }

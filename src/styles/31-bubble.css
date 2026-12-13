@@ -1,0 +1,142 @@
+/* Message bubbles: grouping, tails, meta ticks, approval card, attachments. */
+.msg-row {
+  display: flex; align-items: flex-end; gap: 6px;
+  padding: 0 8px; margin-top: 8px;
+}
+.msg-row.grp { margin-top: 2px; }
+.msg-row.out { justify-content: flex-end; }
+.msg-row.in { justify-content: flex-start; }
+.msg-col { display: flex; flex-direction: column; max-width: min(80%, 480px); min-width: 0; }
+.msg-row.out .msg-col { align-items: flex-end; }
+.msg-row.in .msg-col { align-items: flex-start; }
+
+.bubble {
+  position: relative; padding: 6px 12px 7px; border-radius: 17px;
+  font-size: 17px; line-height: 22px; min-width: 44px;
+}
+.bubble-in { background: var(--bubble-in); color: var(--text); }
+.bubble-out { background: var(--bubble-out); color: var(--text); }
+/* Adjacent corners inside a group tighten to 6px. */
+.msg-row.out:not(.grp-first) .bubble { border-top-right-radius: 6px; }
+.msg-row.out:not(.grp-last) .bubble { border-bottom-right-radius: 6px; }
+.msg-row.in:not(.grp-first) .bubble { border-top-left-radius: 6px; }
+.msg-row.in:not(.grp-last) .bubble { border-bottom-left-radius: 6px; }
+/* Tail on the last bubble of a group: square outer corner + masked wedge. */
+.msg-row.grp-last .bubble::after {
+  content: ""; position: absolute; bottom: 0; width: 9px; height: 17px;
+  background-color: inherit;
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 17'%3E%3Cpath d='M0 0C0 9 3 14 9 17H0Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 17'%3E%3Cpath d='M0 0C0 9 3 14 9 17H0Z'/%3E%3C/svg%3E");
+  -webkit-mask-size: 9px 17px; mask-size: 9px 17px;
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+}
+.msg-row.out.grp-last .bubble { border-bottom-right-radius: 0; }
+.msg-row.out.grp-last .bubble::after { right: -8px; }
+.msg-row.in.grp-last .bubble { border-bottom-left-radius: 0; }
+.msg-row.in.grp-last .bubble::after { left: -8px; transform: scaleX(-1); }
+
+.bubble-text {
+  white-space: pre-wrap; word-break: break-word; overflow-wrap: break-word;
+  -webkit-user-select: text; user-select: text;
+}
+@supports (overflow-wrap: anywhere) {
+  .bubble-text { word-break: normal; overflow-wrap: anywhere; }
+}
+.bubble-text mark { background: var(--mark-bg); color: inherit; border-radius: 3px; padding: 0 1px; }
+.bubble-text .link { color: var(--accent); text-decoration: underline; text-align: left; }
+.msg-flash .bubble { animation: msg-flash 900ms ease; }
+@keyframes msg-flash {
+  0%, 60% { box-shadow: 0 0 0 3px var(--accent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* Time + delivery ticks, floated into the last line like Telegram. */
+.meta {
+  float: right; margin: 7px -4px -4px 8px;
+  font-size: 12px; line-height: 14px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 3px;
+  -webkit-user-select: none; user-select: none;
+}
+.bubble-in .meta { color: var(--meta-in); }
+.bubble-out .meta { color: var(--meta-out); }
+.meta .glyph { width: 15px; height: 10px; stroke-width: 2.4; }
+.meta .glyph-clock { width: 12px; height: 12px; stroke-width: 2; }
+
+/* Failed / unknown: red ! beside the bubble, tap for retry/delete. */
+.msg-alert {
+  width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
+  background: var(--danger); color: var(--on-accent);
+  font-size: 13px; line-height: 20px; font-weight: 700; text-align: center;
+  margin-bottom: 4px;
+}
+.msg-alert:active { opacity: .7; }
+
+/* Typing indicator: three dots in an incoming bubble. */
+.typing { width: 56px; height: 34px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0; }
+.typing i {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--typing-dot);
+  animation: typing-dot 1.2s ease-in-out infinite;
+}
+.typing i:nth-child(2) { animation-delay: .2s; }
+.typing i:nth-child(3) { animation-delay: .4s; }
+@keyframes typing-dot {
+  0%, 60%, 100% { opacity: .35; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-2px); }
+}
+
+/* Approval card: incoming bubble + inline buttons under it. */
+.approval-title { font-size: 15px; line-height: 20px; font-weight: 600; margin-bottom: 4px; }
+.approval-summary {
+  font: 14px/19px ui-monospace, "SF Mono", Menlo, monospace;
+  white-space: pre-wrap; word-break: break-word; overflow-wrap: break-word;
+}
+@supports (overflow-wrap: anywhere) {
+  .approval-summary { word-break: normal; overflow-wrap: anywhere; }
+}
+.approval-summary.clamped {
+  display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden;
+}
+.inline-btns { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; width: 100%; min-width: 220px; }
+.inline-row { display: flex; gap: 2px; }
+.inline-btn {
+  flex: 1; height: 40px; border-radius: 8px; padding: 0 10px;
+  background: var(--inline-btn); color: var(--inline-btn-text);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  font-size: 15px; line-height: 20px; font-weight: 500;
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.inline-btn:active { opacity: .7; }
+.inline-btn-danger { color: var(--danger); }
+.inline-btns > .inline-btn:last-child { border-bottom-left-radius: 17px; border-bottom-right-radius: 17px; }
+@media (prefers-color-scheme: dark) {
+  .inline-btn { color: var(--text); }
+  .inline-btn-danger { color: var(--danger); }
+}
+
+/* Attachments inside bubbles. */
+.bubble-photo {
+  display: block; max-width: 260px; max-height: 320px; width: auto; height: auto;
+  border-radius: 12px; margin: 2px -6px 4px; object-fit: cover;
+}
+.bubble-file {
+  display: flex; align-items: center; gap: 10px; text-align: left; max-width: 100%;
+  padding: 2px 0;
+}
+.file-circle {
+  width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0;
+  background: var(--file-circle); color: var(--on-accent);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 600;
+}
+.bubble-file .file-name {
+  display: block; font-size: 16px; line-height: 20px; font-weight: 600;
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 220px;
+}
+.bubble-file .file-size { display: block; font-size: 14px; line-height: 18px; opacity: .65; }
+.bubble-media-note { display: block; font-size: 14px; opacity: .65; }
+/* Time pill overlaid on photos, Telegram-style. */
+.bubble.has-photo .meta {
+  position: absolute; right: 10px; bottom: 10px; float: none; margin: 0;
+  padding: 2px 6px; border-radius: 9px;
+  background: var(--photo-meta-bg); color: var(--photo-meta-text);
+}

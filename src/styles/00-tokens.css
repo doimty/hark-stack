@@ -1,0 +1,66 @@
+/* Design tokens. Raw colors live ONLY in this file; every other stylesheet
+   references these variables. Palettes are the Telegram iOS light/dark sets. */
+:root {
+  color-scheme: light dark;
+  --accent: #007AFF; --accent-press: #0062CC;
+  --bg: #FFFFFF; --bg-grouped: #EFEFF4; --bg-chat: #DBE4EC; --cell-press: #D9D9D9;
+  --text: #000000; --text-2: #8E8E93; --text-3: #C7C7CC;
+  --sep: #C8C7CC;
+  --nav-bg: rgba(247,247,247,.86); --field: #E9E9EB;
+  --bubble-in: #FFFFFF; --bubble-out: #E1FFC7;
+  --meta-in: #8E8E93; --meta-out: #4FAE4E;
+  --inline-btn: rgba(0,0,0,.18); --inline-btn-text: #FFFFFF;
+  --date-pill: rgba(0,0,0,.20);
+  --ok: #34C759; --warn: #FF9500; --danger: #FF3B30; --badge-muted: #B6B6BB;
+  --bar-track: rgba(120,120,128,.20);
+
+  /* Derived / component tokens (fallbacks for iOS 15, which has no color-mix). */
+  --on-accent: #FFFFFF;
+  --shade: rgba(0,0,0,.40);
+  --page-shade: rgba(0,0,0,.12);
+  --page-shadow: rgba(0,0,0,.08);
+  --sheet-bg: #F2F2F7;
+  --toast-bg: rgba(40,40,42,.92); --toast-text: #FFFFFF;
+  --mark-bg: rgba(255,204,0,.55);
+  --photo-meta-bg: rgba(0,0,0,.45); --photo-meta-text: #FFFFFF;
+  --scroll-btn-bg: rgba(255,255,255,.92);
+  --composer-bg: rgba(247,247,247,.92);
+  --search-cancel: var(--accent);
+  --row-action-rename: var(--warn);
+  --row-action-export: var(--accent);
+  --row-action-remove: var(--danger);
+  --file-circle: var(--accent);
+  --typing-dot: var(--text-2);
+
+  /* Seven Telegram avatar gradients, picked by hash(account id) % 7. */
+  --av0: linear-gradient(180deg, #FF885E, #FF516A);
+  --av1: linear-gradient(180deg, #FFCD6A, #FFA85C);
+  --av2: linear-gradient(180deg, #82B1FF, #665FFF);
+  --av3: linear-gradient(180deg, #A0DE7E, #54CB68);
+  --av4: linear-gradient(180deg, #53EDD6, #28C9B7);
+  --av5: linear-gradient(180deg, #72D5FD, #2A9EF1);
+  --av6: linear-gradient(180deg, #E0A2F3, #D669ED);
+  --avatar-text: #FFFFFF;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #3E88F7; --accent-press: #2F6FD0;
+    --bg: #000000; --bg-grouped: #000000; --bg-chat: #000000; --cell-press: #2C2C2E;
+    --text: #FFFFFF; --text-2: #8D8E93; --text-3: #48484A;
+    --sep: #3D3D40; --nav-bg: rgba(29,29,29,.88); --field: #1C1C1E;
+    --bubble-in: #262628; --bubble-out: #2B5278;
+    --meta-in: #8D8E93; --meta-out: #7DA8D3;
+    --inline-btn: rgba(255,255,255,.10); --date-pill: rgba(255,255,255,.12);
+    --bar-track: rgba(120,120,128,.32);
+
+    --sheet-bg: #1C1C1E;
+    --toast-bg: rgba(58,58,60,.95);
+    --mark-bg: rgba(255,204,0,.40);
+    --scroll-btn-bg: rgba(44,44,46,.92);
+    --composer-bg: rgba(29,29,29,.92);
+  }
+}
+/* iOS 15.1 has no color-mix (Safari 16.2+); the rgba values above are the fallback. */
+@supports (color: color-mix(in srgb, red, blue)) {
+  :root { --accent-press: color-mix(in srgb, var(--accent) 80%, #000); }
+}
