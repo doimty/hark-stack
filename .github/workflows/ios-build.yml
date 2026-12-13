@@ -74,7 +74,7 @@ jobs:
         run: |
           set -euo pipefail
           cd src-tauri/target/ios
-          rm -rf chk && mkdir chk && cd chk && unzip -q ../account-manager-ios-unsigned.ipa
+          rm -rf chk && mkdir chk && cd chk && unzip -q ../hark-ios15-unsigned.ipa
           app=$(find Payload -maxdepth 1 -name '*.app' -type d | head -n1)
           minos_plist=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")
           echo "Info.plist MinimumOSVersion=$minos_plist"
@@ -102,5 +102,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: hark-unsigned-ios15
-          path: src-tauri/target/ios/account-manager-ios-unsigned.ipa
+          path: src-tauri/target/ios/hark-ios15-unsigned.ipa
           if-no-files-found: error

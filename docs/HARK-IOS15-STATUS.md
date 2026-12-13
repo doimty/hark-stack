@@ -28,4 +28,4 @@
 - 旧版登录凭据不会迁移，旧账号需要在专版中重新授权一次（避免把多平台会话误当 Hark 会话）。
 - 协议假设 Hark 的 `/api/auth/get-session`、`/billing/summary`、`/messages/*` 接口在当前版本可用；接口变更会导致登录或额度失败。
 - 停止发送只取消本地等待，消息可能已送达 Hark；界面以「未知」状态呈现并可同步确认，避免重复发送。
-- 发布身份（bundle id、显示名、版本号、产物名）仍与上游叠号相同，待作者拍板后再改；在此之前不要把 IPA 发到上游 latest release。
+- 发布身份已独立：显示名 Hark Stack、bundle id `com.doimty.harkstack`、版本 0.1.0、产物 `hark-ios15-unsigned.ipa`，与上游叠号可共存、不会被其更新器误认。代价：旧版沙盒与钥匙串不可达，账号需重新登录；`accounts.json` 手动导入入口待补（只读归档代码保留，同容器有文件时仍生效）。

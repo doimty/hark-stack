@@ -254,7 +254,7 @@ export function mount(root: HTMLElement, api: API) {
       <span class="nav-side"><span class="nav-logo">${logo}</span></span>
       ${status
         ? `<span class="nav-status"><span class="spinner"></span>${status}</span>`
-        : '<span class="nav-title">Hark · 叠号</span>'}
+        : '<span class="nav-title">Hark Stack</span>'}
       <span class="nav-side nav-side-right">${state.accounts.length
         ? `<button class="nav-btn" data-cmd="add" aria-label="添加账号">${icon('add')}</button>` : ''}</span>
     </div>`;
