@@ -323,8 +323,8 @@ public class AccountSessionPlugin: Plugin {
         switch result {
         case .success(let cookies):
           invoke.resolve(HarkWebLoginResult(cookies: cookies))
-        case .failure(let message):
-          invoke.reject(message)
+        case .failure(let failure):
+          invoke.reject(failure.message)
         }
       }
       self.activeWebLogin = controller
@@ -353,12 +353,16 @@ private final class IosWebAuthPresentationAnchor: NSObject, ASWebAuthenticationP
 
 
 
+private struct HarkWebLoginFailure: Error {
+  let message: String
+}
+
 /// Full-screen WKWebView login for hark.com. Polls the isolated cookie
 /// store for a Hark session cookie and confirms it with get-session before
 /// returning the serialized cookie packet (same JSON shape the Rust side
 /// stores in the Keychain for OAuth logins).
 private final class HarkWebLoginController: UIViewController, WKNavigationDelegate {
-  private let completion: (Result<String, String>) -> Void
+  private let completion: (Result<String, HarkWebLoginFailure>) -> Void
   private var webView: WKWebView!
   private var pollTimer: Timer?
   private var finished = false
@@ -366,7 +370,7 @@ private final class HarkWebLoginController: UIViewController, WKNavigationDelega
   private let startedAt = Date()
   private let timeout: TimeInterval = 600
 
-  init(completion: @escaping (Result<String, String>) -> Void) {
+  init(completion: @escaping (Result<String, HarkWebLoginFailure>) -> Void) {
     self.completion = completion
     super.init(nibName: nil, bundle: nil)
   }
@@ -394,10 +398,10 @@ private final class HarkWebLoginController: UIViewController, WKNavigationDelega
   }
 
   @objc private func cancelTapped() {
-    finish(.failure("已取消邮箱登录"))
+    finish(.failure(HarkWebLoginFailure(message: "已取消邮箱登录")))
   }
 
-  private func finish(_ result: Result<String, String>) {
+  private func finish(_ result: Result<String, HarkWebLoginFailure>) {
     guard !finished else { return }
     finished = true
     pollTimer?.invalidate()
@@ -412,13 +416,13 @@ private final class HarkWebLoginController: UIViewController, WKNavigationDelega
     // Ignore cancellations caused by redirects / policy changes.
     if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
     if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return }
-    finish(.failure("无法打开 Hark 登录页：\(error.localizedDescription)。当前网络可能无法直连，请检查网络、系统代理或 VPN 后重试"))
+    finish(.failure(HarkWebLoginFailure(message: "无法打开 Hark 登录页：\(error.localizedDescription)。当前网络可能无法直连，请检查网络、系统代理或 VPN 后重试")))
   }
 
   private func poll() {
     guard !finished, !checking else { return }
     if Date().timeIntervalSince(startedAt) > timeout {
-      finish(.failure("邮箱登录超时，未检测到登录会话，请重试"))
+      finish(.failure(HarkWebLoginFailure(message: "邮箱登录超时，未检测到登录会话，请重试")))
       return
     }
     checking = true
@@ -454,7 +458,7 @@ private final class HarkWebLoginController: UIViewController, WKNavigationDelega
         if let packet = Self.serialize(cookies) {
           self.finish(.success(packet))
         } else {
-          self.finish(.failure("已登录，但读取登录会话失败，请重试"))
+          self.finish(.failure(HarkWebLoginFailure(message: "已登录，但读取登录会话失败，请重试")))
         }
       case .failure:
         // Session cookie exists but verification could not run yet
