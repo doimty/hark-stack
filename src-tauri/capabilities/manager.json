@@ -12,6 +12,8 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-get-manager-state",
+    "allow-get-proxy-url",
+    "allow-set-proxy-url",
     "allow-login-hark",
     "allow-rename-account",
     "allow-remove-account",

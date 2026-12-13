@@ -331,6 +331,10 @@ struct Data {
   accounts: Vec<Account>,
   // A deletion is durably marked before the Keychain operation. Retry on next launch.
   deleting: Vec<String>,
+  /// Optional user proxy for Hark API traffic (http/https/socks5 URL).
+  /// Absent/empty = direct connection.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  proxy_url: Option<String>,
 }
 
 pub struct Store {
@@ -448,6 +452,12 @@ impl Store {
   }
   pub fn forget(&self,id:&str) -> Result<(),String> {
     self.change(|data| {data.deleting.retain(|v|v!=id);Ok(())})
+  }
+  pub fn proxy_url(&self) -> Result<Option<String>,String> {
+    Ok(self.read()?.proxy_url.clone())
+  }
+  pub fn set_proxy_url(&self,url:Option<String>) -> Result<(),String> {
+    self.change(|data| {data.proxy_url=url;Ok(())})
   }
 }
 

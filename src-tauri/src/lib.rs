@@ -24,6 +24,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_manager_state,
+            commands::get_proxy_url,
+            commands::set_proxy_url,
             commands::login_hark,
             commands::rename_account,
             commands::remove_account,

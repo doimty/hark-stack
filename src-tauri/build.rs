@@ -1,5 +1,7 @@
 const APP_COMMANDS: &[&str] = &[
   "get_manager_state",
+  "get_proxy_url",
+  "set_proxy_url",
   "login_hark",
   "rename_account",
   "remove_account",

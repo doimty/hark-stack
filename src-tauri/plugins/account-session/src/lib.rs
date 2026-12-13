@@ -79,3 +79,23 @@ pub async fn vault(app: &AppHandle, id: &str, operation: &str, data: Option<&str
   ).await.map_err(|_| "无法访问钥匙串，请解锁设备后重试".to_string())?;
   Ok(result.data)
 }
+
+#[cfg(target_os = "ios")]
+#[derive(Debug, Deserialize)]
+struct WebLoginResponse {
+  cookies: String,
+}
+
+/// Email login via in-app webview: presents hark.com/login, captures
+/// the session cookies after web login, returns the serialized cookie
+/// packet (same shape as the OAuth redeem result).
+#[cfg(target_os = "ios")]
+pub async fn web_login_cookies(app: &AppHandle) -> Result<String, String> {
+  let bridge = app.state::<MobileSessionBridge<tauri::Wry>>();
+  let resp: WebLoginResponse = bridge
+    .0
+    .run_mobile_plugin_async("harkWebLogin", serde_json::json!({}))
+    .await
+    .map_err(|e| e.to_string())?;
+  Ok(resp.cookies)
+}

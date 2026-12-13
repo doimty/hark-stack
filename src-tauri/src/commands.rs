@@ -22,6 +22,8 @@ impl ManagerState {
         let mut slot=self.data.lock().map_err(|_|"请重启应用")?;
         if let Some(store)=slot.as_ref() {return Ok(store.clone());}
         let store=Arc::new(Store::open(&self.dir)?);
+        // Apply the persisted proxy before any protocol call can run.
+        crate::protocol_client::set_proxy_url(store.proxy_url()?);
         *slot=Some(store.clone());
         Ok(store)
     }
@@ -34,6 +36,22 @@ pub async fn get_manager_state(app:AppHandle,state:State<'_,ManagerState>)->Resu
         if mobile::vault(&app,&id,"remove",None).await.is_ok() {store.forget(&id)?;}
     }
     store.list()
+}
+
+#[tauri::command]
+pub fn get_proxy_url(state:State<'_,ManagerState>)->Result<Option<String>,String>{
+    state.store()?.proxy_url()
+}
+
+/// Persist the proxy setting and apply it immediately: protocol clients
+/// are built per call, so no restart is needed. Empty clears the proxy.
+#[tauri::command]
+pub fn set_proxy_url(state:State<'_,ManagerState>,url:String)->Result<Option<String>,String>{
+    let normalized=crate::protocol_client::validate_proxy_url(&url)?;
+    let store=state.store()?;
+    store.set_proxy_url(normalized.clone())?;
+    crate::protocol_client::set_proxy_url(normalized.clone());
+    Ok(normalized)
 }
 
 #[tauri::command]

@@ -1,5 +1,5 @@
 use crate::protocol_client::{
-  build_protocol_http_client, fetch_media_as_data_url, DirectUploadAttachment, ProtocolOutcome,
+  build_protocol_http_client, describe_reqwest_error, fetch_media_as_data_url, DirectUploadAttachment, ProtocolOutcome,
   ProtocolReply,
 };
 use crate::session_cookies::{capture_cookies, parse_set_cookie, CookieSink};
@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
-const HARK_API_BASE: &str = "https://app.hark.com/api";
+const HARK_API_BASE: &str = "https://hark.com/api";
 
 #[derive(Debug, Clone)]
 pub struct HarkAccountStatus {
@@ -44,11 +44,11 @@ fn hark_headers(cookie_header: &str) -> reqwest::header::HeaderMap {
   }
   h.insert(
     reqwest::header::ORIGIN,
-    reqwest::header::HeaderValue::from_static("https://app.hark.com"),
+    reqwest::header::HeaderValue::from_static("https://hark.com"),
   );
   h.insert(
     reqwest::header::REFERER,
-    reqwest::header::HeaderValue::from_static("https://app.hark.com/"),
+    reqwest::header::HeaderValue::from_static("https://hark.com/"),
   );
   h.insert(
     reqwest::header::ACCEPT,
@@ -298,7 +298,7 @@ pub async fn fetch_account_status(
     return ProtocolOutcome::NeedsAuth("缺少 Hark 登录 Cookie".to_string());
   }
   let Ok(client) = build_protocol_http_client(15) else {
-    return ProtocolOutcome::Unavailable("初始化协议客户端失败".to_string());
+    return ProtocolOutcome::Unavailable("初始化协议客户端失败（代理设置可能无效）".to_string());
   };
   let sess_resp = match client
     .get(format!("{HARK_API_BASE}/auth/get-session"))
@@ -307,17 +307,20 @@ pub async fn fetch_account_status(
     .await
   {
     Ok(r) => r,
-    Err(e) => return ProtocolOutcome::Unavailable(format!("请求 Hark 会话失败: {e}")),
+    Err(e) => return ProtocolOutcome::Unavailable(format!("请求 Hark 会话失败：{}", describe_reqwest_error(&e))),
   };
   capture_cookies(&sess_resp, sink);
   if sess_resp.status().as_u16() == 401 || sess_resp.status().as_u16() == 403 {
     return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string());
   }
   if !sess_resp.status().is_success() {
-    return ProtocolOutcome::Unavailable("Hark 暂不可用".into());
+    return ProtocolOutcome::Unavailable(format!(
+      "Hark 暂不可用（HTTP {}）", sess_resp.status().as_u16()));
   }
-  let Ok(sess_text) = sess_resp.text().await else {
-    return ProtocolOutcome::Unavailable("网络中断，请重试".into());
+  let sess_text = match sess_resp.text().await {
+    Ok(text) => text,
+    Err(e) => return ProtocolOutcome::Unavailable(
+      format!("读取 Hark 会话响应失败：{}", describe_reqwest_error(&e))),
   };
   let trimmed = sess_text.trim();
   if trimmed == "null" || trimmed.is_empty() {
@@ -964,9 +967,9 @@ async fn resolve_hark_media_items(
     {
       raw_url.to_string()
     } else if raw_url.starts_with('/') {
-      format!("https://app.hark.com{raw_url}")
+      format!("https://hark.com{raw_url}")
     } else {
-      format!("https://app.hark.com/{raw_url}")
+      format!("https://hark.com/{raw_url}")
     };
     let dedup_id = s3_key
       .map(|k| format!("s3:{k}"))
@@ -1092,7 +1095,7 @@ async fn fetch_main_hark_conversation(
     .await
   {
     Ok(r) => r,
-    Err(e) => return ProtocolOutcome::Unavailable(format!("Hark 获取主会话失败: {e}")),
+    Err(e) => return ProtocolOutcome::Unavailable(format!("Hark 获取主会话失败：{}", describe_reqwest_error(&e))),
   };
   capture_cookies(&main_resp, sink);
   if main_resp.status().as_u16() == 401 || main_resp.status().as_u16() == 403 {
@@ -1422,7 +1425,7 @@ async fn poll_hark_reply(
         HarkPollDecision::NeedsApproval(partial_text, approval, server_id) => {
           return ProtocolOutcome::NeedsApproval {
             partial_text,
-            thread_url: Some(format!("https://app.hark.com/chat/{cid}")),
+            thread_url: Some(format!("https://hark.com/chat/{cid}")),
             approval,
             server_id,
             user_server_id: find_user_server_id(&messages, before_ids, prompt),
@@ -1435,7 +1438,7 @@ async fn poll_hark_reply(
           return ProtocolOutcome::Ok(ProtocolReply {
             text,
             media,
-            thread_url: Some(format!("https://app.hark.com/chat/{cid}")),
+            thread_url: Some(format!("https://hark.com/chat/{cid}")),
             server_id,
             user_server_id: find_user_server_id(&messages, before_ids, prompt),
             notice: None,
@@ -1598,7 +1601,7 @@ pub async fn send_and_poll_reply(
       .await
     {
       Ok(r) => r,
-      Err(e) => return ProtocolOutcome::Unavailable(format!("Hark 发送请求失败: {e}")),
+      Err(e) => return ProtocolOutcome::Unavailable(format!("Hark 发送请求失败：{}", describe_reqwest_error(&e))),
     };
     capture_cookies(&send_resp, sink);
     let status = send_resp.status().as_u16();
@@ -1817,7 +1820,7 @@ pub async fn resolve_approval_and_resume(
     .await
   {
     Ok(r) => r,
-    Err(e) => return ProtocolOutcome::Unavailable(format!("Hark 提交审批失败: {e}")),
+    Err(e) => return ProtocolOutcome::Unavailable(format!("Hark 提交审批失败：{}", describe_reqwest_error(&e))),
   };
   capture_cookies(&resp, sink);
   let status = resp.status().as_u16();
@@ -1909,7 +1912,7 @@ async fn fetch_snapshot_frames(
     .await
   {
     Ok(r) => r,
-    Err(e) => return SnapshotFetch::Unavailable(format!("Hark 同步请求失败: {e}")),
+    Err(e) => return SnapshotFetch::Unavailable(format!("Hark 同步请求失败：{}", describe_reqwest_error(&e))),
   };
   capture_cookies(&resp, sink);
   let status = resp.status().as_u16();
@@ -2184,7 +2187,7 @@ pub async fn fetch_chat_snapshot(
 
   ProtocolOutcome::Ok(ServerSnapshot {
     messages,
-    thread_url: Some(format!("https://app.hark.com/chat/{cid}")),
+    thread_url: Some(format!("https://hark.com/chat/{cid}")),
     notice,
   })
 }
@@ -2390,7 +2393,7 @@ pub fn build_hark_callback_url(nonce: &str, loopback_port: Option<u16>) -> Resul
 }
 
 pub fn build_hark_expo_proxy_url(auth_url: &str, region: Option<&str>) -> Result<String, String> {
-  let mut proxy = url::Url::parse("https://app.hark.com/api/auth/expo-authorization-proxy")
+  let mut proxy = url::Url::parse("https://hark.com/api/auth/expo-authorization-proxy")
     .map_err(|e| format!("构造 Hark 授权代理地址失败: {e}"))?;
   {
     let mut qp = proxy.query_pairs_mut();
@@ -2422,12 +2425,12 @@ pub async fn start_hark_desktop_oauth(
 
   let resp = client
     .post(format!("{HARK_API_BASE}/auth/sign-in/social"))
-    .header(reqwest::header::ORIGIN, "https://app.hark.com")
-    .header(reqwest::header::REFERER, "https://app.hark.com/login")
+    .header(reqwest::header::ORIGIN, "https://hark.com")
+    .header(reqwest::header::REFERER, "https://hark.com/login")
     .json(&body)
     .send()
     .await
-    .map_err(|e| format!("请求 Hark OAuth 启动接口失败: {e}"))?;
+    .map_err(|e| format!("请求 Hark OAuth 启动接口失败：{}", describe_reqwest_error(&e)))?;
 
   let header_region = resp
     .headers()
@@ -2444,7 +2447,7 @@ pub async fn start_hark_desktop_oauth(
   let text = resp
     .text()
     .await
-    .map_err(|e| format!("读取 Hark OAuth 启动响应失败: {e}"))?;
+    .map_err(|e| format!("读取 Hark OAuth 启动响应失败：{}", describe_reqwest_error(&e)))?;
   if !status.is_success() {
     if status.as_u16() == 429 {
       let wait_hint = match retry_after_secs {
@@ -2458,7 +2461,7 @@ pub async fn start_hark_desktop_oauth(
       .ok()
       .and_then(|v| v.get("message").and_then(|m| m.as_str()).map(ToString::to_string))
       .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
-    return Err(format!("Hark OAuth 启动失败: {msg}"));
+    return Err(format!("Hark OAuth 启动失败（HTTP {}）：{msg}", status.as_u16()));
   }
 
   let parsed: Value =
@@ -2534,8 +2537,8 @@ pub async fn redeem_hark_desktop_code(
   }
   let mut req = client
     .post(redeem_url)
-    .header(reqwest::header::ORIGIN, "https://app.hark.com")
-    .header(reqwest::header::REFERER, "https://app.hark.com/login")
+    .header(reqwest::header::ORIGIN, "https://hark.com")
+    .header(reqwest::header::REFERER, "https://hark.com/login")
     .json(&serde_json::json!({
       "code": code,
       "verifier": verifier,
@@ -2547,7 +2550,7 @@ pub async fn redeem_hark_desktop_code(
   let resp = req
     .send()
     .await
-    .map_err(|e| format!("请求 Hark 授权兑换接口失败: {e}"))?;
+    .map_err(|e| format!("请求 Hark 授权兑换接口失败：{}", describe_reqwest_error(&e)))?;
 
   let status = resp.status();
   let set_cookies: Vec<String> = resp
@@ -2559,7 +2562,7 @@ pub async fn redeem_hark_desktop_code(
   let text = resp
     .text()
     .await
-    .map_err(|e| format!("读取 Hark 兑换响应失败: {e}"))?;
+    .map_err(|e| format!("读取 Hark 兑换响应失败：{}", describe_reqwest_error(&e)))?;
   let body_json = serde_json::from_str::<Value>(&text).ok();
   if !status.is_success() {
     let msg = body_json
@@ -2567,7 +2570,7 @@ pub async fn redeem_hark_desktop_code(
       .and_then(|v| v.get("message").or_else(|| v.get("code")).and_then(|m| m.as_str()))
       .map(ToString::to_string)
       .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
-    return Err(format!("Hark 授权兑换被拒绝: {msg}"));
+    return Err(format!("Hark 授权兑换被拒绝（HTTP {}）：{msg}", status.as_u16()));
   }
 
   let now_secs = std::time::SystemTime::now()
@@ -2621,14 +2624,14 @@ mod tests {
     assert_eq!(m.content, "已完成图片生成");
     assert_eq!(m.artifacts.len(), 1);
     assert_eq!(
-      parse_hark_cid_from_thread_url("https://app.hark.com/chat/abc-123"),
+      parse_hark_cid_from_thread_url("https://hark.com/chat/abc-123"),
       Some("abc-123".to_string())
     );
     assert_eq!(
-      parse_hark_cid_from_thread_url("https://app.hark.com/?cid=xyz-789"),
+      parse_hark_cid_from_thread_url("https://hark.com/?cid=xyz-789"),
       Some("xyz-789".to_string())
     );
-    assert_eq!(parse_hark_cid_from_thread_url("https://app.hark.com/"), None);
+    assert_eq!(parse_hark_cid_from_thread_url("https://hark.com/"), None);
 
     let mut split_msgs = HashMap::new();
     split_msgs.insert(
@@ -2718,7 +2721,7 @@ mod tests {
     assert_eq!(pairs.get("loopback_port").map(String::as_str), Some("54321"));
 
     let proxy = build_hark_expo_proxy_url("https://accounts.google.com/o/oauth2/v2/auth?a=1", Some("us")).unwrap();
-    assert!(proxy.starts_with("https://app.hark.com/api/auth/expo-authorization-proxy?"));
+    assert!(proxy.starts_with("https://hark.com/api/auth/expo-authorization-proxy?"));
     assert!(proxy.contains("hark_region=us"));
 
     let cookies_json = serialize_hark_redeemed_cookies(
