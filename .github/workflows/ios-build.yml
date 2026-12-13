@@ -64,7 +64,11 @@ jobs:
           cd ios/build
           rm -rf chk && mkdir chk && cd chk && unzip -q ../hark-ios15-unsigned.ipa
           app=$(find Payload -maxdepth 1 -name '*.app' -type d | head -n1)
-          minos_plist=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")
+          minos_plist=$(plutil -extract MinimumOSVersion raw "$app/Info.plist")
+          echo "archs: $(lipo -archs "$app/HarkStack")"
+          lipo -archs "$app/HarkStack" | grep -q arm64 || { echo "::error::not arm64"; exit 1; }
+          echo "vtool:"; vtool -show-build "$app/HarkStack" | grep -E 'platform|minos' || true
+          vtool -show-build "$app/HarkStack" | grep -q 'minos 15.0' || { echo "::error::vtool minos != 15.0"; exit 1; }
           echo "Info.plist MinimumOSVersion=$minos_plist"
           [ "$minos_plist" = "15.0" ] || { echo "::error::MinimumOSVersion is $minos_plist"; exit 1; }
           if /usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$app/Info.plist" >/dev/null 2>&1; then

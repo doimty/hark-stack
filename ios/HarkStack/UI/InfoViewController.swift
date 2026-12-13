@@ -17,6 +17,7 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
         case quotaEmpty
         case action(String, danger: Bool)
         case proxy
+        case diagnostics
     }
     private var sections: [(title: String?, rows: [Row], footer: String?)] = []
 
@@ -127,7 +128,7 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
                     .action("清空本地对话", danger: true),
                     .action("移除账号", danger: true),
                 ], footer: nil),
-                (title: "网络", rows: [.proxy],
+                (title: "网络", rows: [.proxy, .diagnostics],
                  footer: "默认走系统代理/VPN，留空为系统代理。修改立即生效，无需重启。"),
             ]
         } else if let legacyAccount {
@@ -139,7 +140,7 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
             noteLabel.isHidden = false
             sections = [
                 (title: nil, rows: [.action("导出对话", danger: false)], footer: nil),
-                (title: "网络", rows: [.proxy],
+                (title: "网络", rows: [.proxy, .diagnostics],
                  footer: "默认走系统代理/VPN，留空为系统代理。修改立即生效，无需重启。"),
             ]
         }
@@ -195,6 +196,15 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
             } else {
                 cell.accessoryView = nil
             }
+            return cell
+        case .diagnostics:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+            var config = cell.defaultContentConfiguration()
+            config.text = "登录信息存储"
+            config.secondaryText = KeychainVault.diagnosticsDescription
+            config.secondaryTextProperties.color = Theme.text2
+            cell.contentConfiguration = config
+            cell.selectionStyle = .none
             return cell
         case .proxy:
             let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)

@@ -193,7 +193,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         loginBusy = true
         loginChoices?.setBusy(true)
         updateTitle()
-        LoginFlow.login(from: self, existingId: existingId) { [weak self] result in
+        LoginFlow.login(from: self, provider: provider, existingId: existingId) { [weak self] result in
             guard let self else { return }
             self.loginBusy = false
             self.loginChoices?.setBusy(false)
@@ -213,9 +213,9 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     private func showLoginFailure(_ error: HarkError, provider: String, existingId: String?) {
         let alert = UIAlertController(title: "登录失败", message: error.message,
                                       preferredStyle: .alert)
-        if provider != "email" {
-            alert.addAction(UIAlertAction(title: "改用系统授权窗口", style: .default) { [weak self] _ in
-                self?.startNativeLogin(provider: provider, existingId: existingId)
+        if provider == "email" {
+            alert.addAction(UIAlertAction(title: "改用 Google 登录", style: .default) { [weak self] _ in
+                self?.startLogin(provider: "google", existingId: existingId)
             })
         }
         alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in

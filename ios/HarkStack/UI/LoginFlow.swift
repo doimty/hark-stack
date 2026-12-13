@@ -15,10 +15,17 @@ enum LoginFlow {
         }
     }
 
-    /// provider: "google" | "apple" | "email" — all open the unified web
-    /// login; the page itself offers the three choices.
-    static func login(from presenter: UIViewController, existingId: String?,
+    /// Google/Apple: ASWebAuthenticationSession + Hark desktop PKCE flow
+    /// (upstream explicitly blocks Google OAuth in embedded webview).
+    /// Email: WKWebView on hark.com/login + cookie capture.
+    static func login(from presenter: UIViewController, provider: String = "email",
+                      existingId: String?,
                       completion: @escaping (Result<Account, HarkError>) -> Void) {
+        if provider == "google" || provider == "apple" {
+            loginViaNativeOAuth(from: presenter, provider: provider,
+                                existingId: existingId, completion: completion)
+            return
+        }
         let controller = WebLoginViewController { result in
             switch result {
             case .success(let raw):

@@ -1,4 +1,5 @@
 import UIKit
+import PhotosUI
 import UniformTypeIdentifiers
 
 final class ChatViewController: UIViewController, UITableViewDataSource, UITableViewDelegate,

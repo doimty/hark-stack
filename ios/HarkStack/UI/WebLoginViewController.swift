@@ -2,7 +2,7 @@ import UIKit
 import WebKit
 
 /// Unified login channel (fluxdo-derived design, original code):
-/// one WKWebView on https://hark.com/login for email + Google + Apple.
+/// one WKWebView on https://app.hark.com/login for email + Google + Apple.
 /// - Full Safari UA (same as native requests) so Google accepts the webview.
 /// - iOS 15 polyfill injected at document start, main frame only.
 /// - JS errors reported to log for white-screen diagnosis.
@@ -13,7 +13,7 @@ import WebKit
 /// - Default website data store kept so the web session can silently
 ///   re-login later; stale auth cookies are NOT injected before login and
 ///   cookie write-back is paused during login.
-final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKHTTPCookieStoreObserver {
     private let completion: (Result<String, HarkError>) -> Void
     private var webView: WKWebView!
     private var pollTimer: Timer?
@@ -67,7 +67,7 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         view.addSubview(webView)
-        if let url = URL(string: "https://hark.com/login") {
+        if let url = URL(string: "https://app.hark.com/login") {
             webView.load(URLRequest(url: url))
         }
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in

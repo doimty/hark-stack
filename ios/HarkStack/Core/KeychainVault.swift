@@ -18,6 +18,12 @@ enum KeychainVault {
     }
     private static let fallbackFlagKey = "hark_vault_file_fallback"
 
+    /// Which store is in use, for diagnostics UI. Never lose session silently.
+    static var usingFileFallback: Bool { useFileFallback }
+    static var diagnosticsDescription: String {
+        useFileFallback ? "沙盒文件（钥匙串无 entitlement 回退）" : "钥匙串"
+    }
+
     private static var useFileFallback: Bool {
         get { UserDefaults.standard.bool(forKey: fallbackFlagKey) }
         set { UserDefaults.standard.set(newValue, forKey: fallbackFlagKey) }
