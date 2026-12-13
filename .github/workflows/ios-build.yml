@@ -2,12 +2,46 @@ name: Hark · iOS 15
 
 on:
   workflow_dispatch:
+  pull_request:
   push:
-    branches: ["main"]
+    branches: ["main", "feat/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  test:
+    name: Frontend + Rust tests
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # dist/ must exist before cargo test: tauri::generate_context! reads it.
+      # build also runs the Safari 15 webcompat check.
+      - run: npm run build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
   ios:
     name: iOS (Unsigned IPA, iOS 15+)
+    needs: test
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 75
     env:
@@ -33,7 +67,6 @@ jobs:
             brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
           done
       - run: npm ci
-      - run: npm test
       - name: Build unsigned iOS IPA
         run: bash scripts/build-ios-ipa.sh
       - name: Check deployment target (must be 15.0)
@@ -46,6 +79,14 @@ jobs:
           minos_plist=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")
           echo "Info.plist MinimumOSVersion=$minos_plist"
           [ "$minos_plist" = "15.0" ] || { echo "::error::MinimumOSVersion is $minos_plist"; exit 1; }
+          # Export is clipboard-based; sandbox data files must not be
+          # exposed through the Files app.
+          if /usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$app/Info.plist" >/dev/null 2>&1; then
+            echo "::error::UIFileSharingEnabled must not be set"; exit 1
+          fi
+          if /usr/libexec/PlistBuddy -c 'Print :LSSupportsOpeningDocumentsInPlace' "$app/Info.plist" >/dev/null 2>&1; then
+            echo "::error::LSSupportsOpeningDocumentsInPlace must not be set"; exit 1
+          fi
           fail=0
           while IFS= read -r -d '' f; do
             if file "$f" | grep -q 'Mach-O'; then
