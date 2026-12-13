@@ -35,9 +35,14 @@ jobs:
           set -euo pipefail
           SIM=$(xcrun simctl list devices available | grep -E 'iPhone' | head -n1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
           echo "Simulator: $SIM"
+          # Simulator runtime (iOS 18) no longer ships libswiftWebKit.dylib,
+          # which the Swift overlay autolinks for deployment target 15.
+          # Run logic tests at 17.0; the device IPA build stays 15.0 and
+          # is gated by the minos checks in the ios job.
           xcodebuild -project HarkStack.xcodeproj -scheme HarkStack \
             -destination "platform=iOS Simulator,id=$SIM" \
             CODE_SIGNING_ALLOWED=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=17.0 \
             test
 
   ios:
