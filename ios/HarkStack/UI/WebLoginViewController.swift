@@ -421,16 +421,16 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         if (CAP) return Promise.resolve(CAP);
         return fetch('/login', { credentials: 'include' }).then(function (r) { return r.text(); })
           .then(function (html) {
-            var srcs = [], m, re = /<(?:script[^>]+src|link[^>]+href)="([^"]+\.js[^"]*)"/g;
+            var srcs = [], m, re = /<(?:script[^>]+src|link[^>]+href)="([^"]+\\.js[^"]*)"/g;
             while ((m = re.exec(html)) !== null) srcs.push(m[1]);
             return Promise.all(srcs.slice(0, 60).map(function (u) {
               return fetch(u).then(function (r) { return r.text(); }).catch(function () { return ''; });
-            })).then(function (b) { return html + '\n' + b.join('\n'); });
+            })).then(function (b) { return html + '\\n' + b.join('\\n'); });
           })
           .then(function (all) {
             var t = all.match(/0x4AAAA[0-9A-Za-z_-]{12,}/);
             if (t) return { provider: 'turnstile', sitekey: t[0] };
-            var h = all.match(/hcaptcha[\s\S]{0,400}?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/);
+            var h = all.match(/hcaptcha[\\s\\S]{0,400}?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/);
             if (h) return { provider: 'hcaptcha', sitekey: h[1] };
             var g = all.match(/6L[0-9A-Za-z_-]{38}/);
             if (g) return { provider: 'recaptcha', sitekey: g[0] };
