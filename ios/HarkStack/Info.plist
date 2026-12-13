@@ -54,3 +54,4 @@
 	<key>NSCameraUsageDescription</key>
 	<string>拍摄要发送给 Hark 的图片</string>
 </dict>
+</plist>
