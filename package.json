@@ -8,12 +8,12 @@
     "build": "tsc && vite build && node scripts/check-webcompat.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
-    "check:webcompat": "node scripts/check-webcompat.mjs"
+    "check:webcompat": "node scripts/check-webcompat.mjs",
+    "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.5",
-    "core-js": "^3.51.0",
-    "pdfjs-dist": "^6.5.438"
+    "core-js": "^3.51.0"
   },
   "devDependencies": {
     "@babel/core": "^7.29.19",

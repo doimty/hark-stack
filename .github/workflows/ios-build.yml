@@ -1,9 +1,9 @@
-name: iOS build (manual)
+name: Hark · iOS 15
 
 on:
   workflow_dispatch:
   push:
-    branches: ["feat/ios15-compat"]
+    branches: ["refactor/hark-ios15"]
 
 jobs:
   ios:
@@ -21,10 +21,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.25.x'
-          cache-dependency-path: src-tauri/mobile-sing-box/go.sum
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
@@ -37,6 +33,7 @@ jobs:
             brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
           done
       - run: npm ci
+      - run: npm test
       - name: Build unsigned iOS IPA
         run: bash scripts/build-ios-ipa.sh
       - name: Check deployment target (must be 15.0)
@@ -63,6 +60,6 @@ jobs:
           exit $fail
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-unsigned-ipa-ios15
+          name: hark-unsigned-ios15
           path: src-tauri/target/ios/account-manager-ios-unsigned.ipa
           if-no-files-found: error

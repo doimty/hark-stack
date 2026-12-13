@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-login-hark"
+description = "Enables the login_hark command without any pre-configured scope."
+commands.allow = ["login_hark"]
+
+[[permission]]
+identifier = "deny-login-hark"
+description = "Denies the login_hark command without any pre-configured scope."
+commands.deny = ["login_hark"]
