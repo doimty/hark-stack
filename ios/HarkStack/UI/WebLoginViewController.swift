@@ -1,19 +1,25 @@
 import UIKit
 @_weakLinked import WebKit
 
-/// Unified login channel (fluxdo-derived design, original code):
-/// one WKWebView on https://app.hark.com/login for email + Google + Apple.
-/// - Full Safari UA (same as native requests) so Google accepts the webview.
-/// - iOS 15 polyfill injected at document start, main frame only.
-/// - JS errors reported to log for white-screen diagnosis.
-/// - window.open popups handled in-place / new webview.
-/// - Success = in-webview fetch of /api/auth/get-session returns a user,
-///   then cookies read via WKHTTPCookieStore.getAllCookies (HttpOnly incl.),
-///   with brief retries.
-/// - Default website data store kept so the web session can silently
-///   re-login later; stale auth cookies are NOT injected before login and
-///   cookie write-back is paused during login.
-final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, WKHTTPCookieStoreObserver {
+/// Email login channel.
+///
+/// Device test 2026-12-14 (iOS 15.1.1): the full https://app.hark.com/login
+/// page renders as a white screen — the Hark frontend bundle needs JS the
+/// 15.1 WebKit cannot run (syntax-level gaps cannot be polyfilled).
+/// So the primary path is a fluxdo-style lightweight page: local HTML with
+/// baseURL https://app.hark.com (same origin, cookies land in the default
+/// data store), only an email/password form, JS fetch with
+/// credentials:'include' to the better-auth email sign-in endpoint.
+/// If the server demands a CAPTCHA, or the user asks, fall back to the
+/// full web page (with polyfill + visible JS-error overlay instead of a
+/// silent white screen, and blank-page detection that offers the switch).
+///
+/// Success = in-webview fetch of /api/auth/get-session returns a user,
+/// then cookies read via WKHTTPCookieStore.getAllCookies (HttpOnly incl.).
+/// Default website data store kept so the web session can silently
+/// re-login later; stale auth cookies are NOT injected before login.
+final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate,
+                                    WKScriptMessageHandler {
     private let completion: (Result<String, HarkError>) -> Void
     private var webView: WKWebView!
     private var pollTimer: Timer?
@@ -22,6 +28,9 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     private let startedAt = Date()
     private let timeout: TimeInterval = 600
     private var popupWebView: WKWebView?
+    private var showingFullPage = false
+    private var blankCheckWork: DispatchWorkItem?
+    private let statusLabel = UILabel()
 
     init(completion: @escaping (Result<String, HarkError>) -> Void) {
         self.completion = completion
@@ -31,34 +40,58 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "登录 Hark"
+        title = "邮箱登录"
+        navigationItem.backButtonTitle = "返回"
         view.backgroundColor = Theme.bg
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             title: "取消", style: .plain, target: self, action: #selector(cancelTapped))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: "完整网页", style: .plain, target: self, action: #selector(fullPageTapped))
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.defaultWebpagePreferences.allowsContentJavaScript = true
 
-        // Polyfill + error reporter at document start, main frame only.
+        // Polyfill at document start. All frames (the file is small; the
+        // fluxdo iframe-explosion came from a full core-js bundle), guarded
+        // so it applies once per frame.
         if let path = Bundle.main.path(forResource: "polyfill", ofType: "js"),
            let source = try? String(contentsOfFile: path, encoding: .utf8) {
             config.userContentController.addUserScript(WKUserScript(
-                source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+                source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
+        // JS error reporter + visible overlay: a white screen must show
+        // the error instead of staying blank.
         let errorReporter = """
-        window.addEventListener('error', function(e) {
-          try { window.webkit.messageHandlers.harkJsError.postMessage(
-            String(e.message || 'error') + ' @ ' + String(e.filename || '') + ':' + String(e.lineno || 0)); } catch (_) {}
-        });
-        window.addEventListener('unhandledrejection', function(e) {
-          try { window.webkit.messageHandlers.harkJsError.postMessage(
-            'unhandledrejection: ' + String(e.reason && e.reason.message || e.reason)); } catch (_) {}
-        });
+        (function () {
+          if (window.__harkErrHook) return; window.__harkErrHook = true;
+          function show(msg) {
+            try { window.webkit.messageHandlers.harkJsError.postMessage(String(msg)); } catch (_) {}
+            try {
+              var el = document.getElementById('__hark_err');
+              if (!el && document.body) {
+                el = document.createElement('div');
+                el.id = '__hark_err';
+                el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;' +
+                  'background:rgba(180,30,30,.95);color:#fff;font:13px -apple-system;' +
+                  'padding:10px 12px;border-radius:10px;word-break:break-all;';
+                document.body.appendChild(el);
+              }
+              if (el) el.textContent = '页面脚本错误：' + msg;
+            } catch (_) {}
+          }
+          window.addEventListener('error', function (e) {
+            show((e.message || 'error') + ' @ ' + (e.filename || '') + ':' + (e.lineno || 0));
+          });
+          window.addEventListener('unhandledrejection', function (e) {
+            show('unhandledrejection: ' + (e.reason && e.reason.message || e.reason));
+          });
+        })();
         """
         config.userContentController.addUserScript(WKUserScript(
-            source: errorReporter, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            source: errorReporter, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         config.userContentController.add(self, name: "harkJsError")
+        config.userContentController.add(self, name: "harkLoginEvent")
 
         webView = WKWebView(frame: view.bounds, configuration: config)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -67,12 +100,68 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         view.addSubview(webView)
-        if let url = URL(string: "https://app.hark.com/login") {
-            webView.load(URLRequest(url: url))
-        }
+
+        statusLabel.font = .systemFont(ofSize: 13)
+        statusLabel.textColor = Theme.text2
+        statusLabel.textAlignment = .center
+        statusLabel.numberOfLines = 2
+        statusLabel.isHidden = true
+        view.addSubview(statusLabel)
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+            statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            statusLabel.bottomAnchor.constraint(
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+        ])
+
+        loadLightweightPage()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             self?.poll()
         }
+    }
+
+    // MARK: pages
+
+    private func loadLightweightPage() {
+        showingFullPage = false
+        navigationItem.rightBarButtonItem?.title = "完整网页"
+        statusLabel.isHidden = true
+        webView.loadHTMLString(Self.lightweightHTML,
+                               baseURL: URL(string: "https://app.hark.com"))
+    }
+
+    private func loadFullPage() {
+        showingFullPage = true
+        navigationItem.rightBarButtonItem?.title = "简易登录"
+        if let url = URL(string: "https://app.hark.com/login") {
+            webView.load(URLRequest(url: url))
+        }
+        scheduleBlankCheck()
+    }
+
+    @objc private func fullPageTapped() {
+        if showingFullPage { loadLightweightPage() } else { loadFullPage() }
+    }
+
+    /// After the full page loads, if the body is (near-)empty it white-
+    /// screened on this WebKit: say so and offer the lightweight page.
+    private func scheduleBlankCheck() {
+        blankCheckWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.showingFullPage, !self.finished else { return }
+            self.webView.evaluateJavaScript(
+                "(document.body ? document.body.innerText.trim().length : 0)") { [weak self] value, _ in
+                guard let self, self.showingFullPage, !self.finished else { return }
+                let length = (value as? NSNumber)?.intValue ?? 0
+                if length < 8 {
+                    self.statusLabel.text = "完整网页在此系统上白屏，已可切换「简易登录」"
+                    self.statusLabel.isHidden = false
+                }
+            }
+        }
+        blankCheckWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
     }
 
     @objc private func cancelTapped() {
@@ -84,7 +173,11 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         finished = true
         pollTimer?.invalidate()
         pollTimer = nil
-        webView.configuration.userContentController.removeScriptMessageHandler(forName: "harkJsError")
+        blankCheckWork?.cancel()
+        webView.configuration.userContentController
+            .removeScriptMessageHandler(forName: "harkJsError")
+        webView.configuration.userContentController
+            .removeScriptMessageHandler(forName: "harkLoginEvent")
         dismiss(animated: true) { [completion] in
             completion(result)
         }
@@ -92,9 +185,31 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
 
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
-        if message.name == "harkJsError" {
+        switch message.name {
+        case "harkJsError":
             NSLog("[hark-web-login] JS error: %@", String(describing: message.body))
+            if showingFullPage {
+                statusLabel.text = "页面脚本错误：\(String(describing: message.body))"
+                statusLabel.isHidden = false
+            }
+        case "harkLoginEvent":
+            // Lightweight page reports: "captcha" | "error:<msg>" | "ok"
+            let event = String(describing: message.body)
+            if event == "captcha" {
+                statusLabel.text = "服务器要求验证码，正在切换完整网页登录…"
+                statusLabel.isHidden = false
+                loadFullPage()
+            } else if event.hasPrefix("error:") {
+                statusLabel.text = String(event.dropFirst(6))
+                statusLabel.isHidden = false
+            }
+        default:
+            break
         }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if showingFullPage { scheduleBlankCheck() }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
@@ -102,12 +217,16 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         let nsError = error as NSError
         if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
         if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return }
+        if showingFullPage {
+            statusLabel.text = "无法打开完整网页：\(error.localizedDescription)"
+            statusLabel.isHidden = false
+            return
+        }
         finish(.failure(HarkError(
             "无法打开 Hark 登录页：\(error.localizedDescription)。当前网络可能无法直连，请检查网络、系统代理或 VPN 后重试")))
     }
 
-    // window.open popups (Google OAuth often uses them): load in a child
-    // webview sharing the same configuration/data store.
+    // window.open popups: child webview sharing configuration/data store.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction,
                  windowFeatures: WKWindowFeatures) -> WKWebView? {
@@ -131,6 +250,8 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         }
     }
 
+    // MARK: session detection + cookie capture
+
     private func poll() {
         guard !finished, !checking else { return }
         if Date().timeIntervalSince(startedAt) > timeout {
@@ -138,8 +259,6 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
             return
         }
         checking = true
-        // Success detection: session endpoint from inside the webview
-        // (same-origin fetch on hark.com; app.hark.com fallback).
         let script = """
         const paths = ['/api/auth/get-session', 'https://app.hark.com/api/auth/get-session'];
         for (const p of paths) {
@@ -210,4 +329,92 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
               let data = try? JSONEncoder().encode(items) else { return nil }
         return String(data: data, encoding: .utf8)
     }
+
+    // MARK: lightweight login page
+    //
+    // Same-origin (baseURL app.hark.com) minimal form. Posts to the
+    // better-auth email endpoint verified from this VM:
+    // POST /api/auth/sign-in/email {email, password}
+    //   -> 403 {code:"CAPTCHA_REQUIRED"} for non-browser clients;
+    //      in-webview it may pass invisibly, or still demand a token,
+    //      in which case we switch to the full page.
+    // ES2019-safe JS only, so iOS 15.1 WebKit runs it as-is.
+    private static let lightweightHTML = """
+    <!doctype html>
+    <html lang="zh-CN"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <style>
+      :root { color-scheme: light dark; }
+      body { margin:0; font-family:-apple-system,sans-serif; background:#fff; color:#000; }
+      @media (prefers-color-scheme: dark) { body { background:#000; color:#fff; } }
+      .wrap { max-width:340px; margin:0 auto; padding:56px 24px 24px; }
+      h1 { font-size:26px; margin:0 0 6px; }
+      p.sub { color:#8e8e93; font-size:14px; margin:0 0 28px; }
+      label { display:block; font-size:13px; color:#8e8e93; margin:16px 0 6px; }
+      input { width:100%; box-sizing:border-box; font-size:17px; padding:13px 14px;
+              border:0.5px solid rgba(128,128,128,.45); border-radius:12px;
+              background:rgba(128,128,128,.12); color:inherit; outline:none; }
+      button { width:100%; margin-top:26px; font-size:17px; font-weight:600;
+               padding:14px; border:0; border-radius:12px; background:#007aff; color:#fff; }
+      button:disabled { opacity:.5; }
+      #msg { margin-top:16px; font-size:14px; color:#ff3b30; min-height:20px; word-break:break-all; }
+    </style></head><body>
+    <div class="wrap">
+      <h1>登录 Hark</h1>
+      <p class="sub">使用邮箱和密码登录</p>
+      <label for="email">邮箱</label>
+      <input id="email" type="email" autocomplete="username" autocapitalize="none" placeholder="name@example.com">
+      <label for="password">密码</label>
+      <input id="password" type="password" autocomplete="current-password" placeholder="密码">
+      <button id="go" type="button">登录</button>
+      <div id="msg"></div>
+    </div>
+    <script>
+    (function () {
+      var email = document.getElementById('email');
+      var password = document.getElementById('password');
+      var go = document.getElementById('go');
+      var msg = document.getElementById('msg');
+      function report(v) {
+        try { window.webkit.messageHandlers.harkLoginEvent.postMessage(v); } catch (e) {}
+      }
+      function fail(text) { msg.textContent = text; go.disabled = false; go.textContent = '登录'; }
+      function submit() {
+        var e = email.value.trim(), p = password.value;
+        if (!e || !p) { fail('请输入邮箱和密码'); return; }
+        go.disabled = true; go.textContent = '登录中…'; msg.textContent = '';
+        fetch('/api/auth/sign-in/email', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: e, password: p })
+        }).then(function (r) {
+          return r.text().then(function (t) { return { status: r.status, text: t }; });
+        }).then(function (res) {
+          var data = null;
+          try { data = JSON.parse(res.text); } catch (e2) {}
+          if (res.status >= 200 && res.status < 300) {
+            msg.style.color = '#34c759'; msg.textContent = '登录成功，正在进入…';
+            report('ok');
+            return;
+          }
+          var code = data && data.code ? String(data.code) : '';
+          if (code.indexOf('CAPTCHA') >= 0 || res.text.indexOf('CAPTCHA') >= 0) {
+            fail('服务器要求验证码，正在切换完整网页…');
+            report('captcha');
+            return;
+          }
+          fail((data && data.message) ? String(data.message)
+               : ('登录失败（HTTP ' + res.status + '）'));
+        }).catch(function (err) {
+          fail('网络错误：' + (err && err.message ? err.message : err));
+        });
+      }
+      go.addEventListener('click', submit);
+      password.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') submit();
+      });
+    })();
+    </script></body></html>
+    """
 }

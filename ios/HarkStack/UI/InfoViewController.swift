@@ -37,6 +37,7 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "账号信息"
+        navigationItem.backButtonTitle = "返回"
         view.backgroundColor = Theme.bgGrouped
         setupHeader()
         tableView.dataSource = self

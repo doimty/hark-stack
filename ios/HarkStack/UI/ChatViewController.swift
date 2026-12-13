@@ -31,6 +31,12 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private var finderMatches: [Int] = []
     private var finderIndex = 0
     private var lastMessageCount = 0
+    private var composerBottom: NSLayoutConstraint?
+    private var syncError: String?
+    private let emptyView = UIView()
+    private let emptyTitle = UILabel()
+    private let emptyDetail = UILabel()
+    private let emptyRetry = UIButton(type: .system)
 
     enum Row {
         case datePill(String)
@@ -64,6 +70,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Theme.bgChat
+        navigationItem.backButtonTitle = "返回"
         setupNav()
         setupTable()
         setupPinnedBar()
@@ -75,10 +82,14 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         NotificationCenter.default.addObserver(
             self, selector: #selector(storeChanged),
             name: ChatService.busyChangedNotification, object: nil)
+        setupEmptyView()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(keyboardWillChangeFrame(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         reload(scrollToBottom: true)
         if let accountId {
             try? store.update(id: accountId) { $0.unreadCount = 0 }
-            Task { _ = try? await ChatService.shared.sync(accountId: accountId) }
+            Task { await self.performSync(accountId: accountId) }
         }
     }
 
@@ -186,10 +197,11 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         composerBar.backgroundColor = Theme.composerBg
         view.addSubview(composerBar)
         composerBar.translatesAutoresizingMaskIntoConstraints = false
+        composerBottom = composerBar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         NSLayoutConstraint.activate([
             composerBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             composerBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            composerBar.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+            composerBottom!,
             tableView.bottomAnchor.constraint(equalTo: composerBar.topAnchor),
         ])
         let hairline = UIView()
@@ -248,6 +260,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             inputField.leadingAnchor.constraint(equalTo: attachButton.trailingAnchor, constant: 6),
             inputField.topAnchor.constraint(equalTo: attachmentStrip.bottomAnchor, constant: 6),
             inputField.bottomAnchor.constraint(equalTo: composerBar.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+            inputField.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
             inputField.heightAnchor.constraint(lessThanOrEqualToConstant: 132),
             sendButton.leadingAnchor.constraint(equalTo: inputField.trailingAnchor, constant: 6),
             sendButton.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor, constant: -8),
@@ -307,6 +320,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     @objc private func openInfo() {
         let info = InfoViewController(store: store, accountId: accountId, legacyAccount: legacyAccount)
+        info.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(info, animated: true)
     }
 
@@ -364,6 +378,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             updateSendButton()
         }
 
+        updateEmptyView()
         buildRows()
         let newCount = messages.count
         if newCount > lastMessageCount && !nearBottom && !scrollToBottom {
@@ -380,9 +395,6 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private func buildRows() {
         rows = []
         let msgs = messages
-        if msgs.isEmpty && account?.approval == nil {
-            rows.append(.empty(legacyAccount != nil ? "没有可显示的文本" : "开始与 Hark 对话"))
-        }
         var lastDay: Date?
         let cal = Calendar.current
         for (index, message) in msgs.enumerated() {
@@ -426,6 +438,109 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         nearBottom = distance < 80
         if nearBottom { unseenCount = 0 }
         updateScrollDown()
+    }
+
+
+    // MARK: empty state + sync
+
+    private func setupEmptyView() {
+        emptyView.isHidden = true
+        let icon = UIImageView(image: UIImage(systemName: "bubble.left.and.bubble.right"))
+        icon.tintColor = Theme.text3
+        icon.contentMode = .scaleAspectFit
+        emptyTitle.font = .systemFont(ofSize: 17, weight: .semibold)
+        emptyTitle.textColor = Theme.text
+        emptyTitle.textAlignment = .center
+        emptyDetail.font = .systemFont(ofSize: 14)
+        emptyDetail.textColor = Theme.text2
+        emptyDetail.textAlignment = .center
+        emptyDetail.numberOfLines = 0
+        emptyRetry.setTitle("重新同步", for: .normal)
+        emptyRetry.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        emptyRetry.addAction(UIAction { [weak self] _ in
+            guard let self, let accountId = self.accountId else { return }
+            Task { await self.performSync(accountId: accountId) }
+        }, for: .touchUpInside)
+        let stack = UIStackView(arrangedSubviews: [icon, emptyTitle, emptyDetail, emptyRetry])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 10
+        emptyView.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(emptyView)
+        emptyView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            emptyView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
+            emptyView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
+            emptyView.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -40),
+            icon.widthAnchor.constraint(equalToConstant: 52),
+            icon.heightAnchor.constraint(equalToConstant: 52),
+            stack.leadingAnchor.constraint(equalTo: emptyView.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: emptyView.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: emptyView.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: emptyView.bottomAnchor),
+        ])
+        let refresh = UIRefreshControl()
+        refresh.addTarget(self, action: #selector(pullSync), for: .valueChanged)
+        tableView.refreshControl = refresh
+    }
+
+    @objc private func pullSync() {
+        guard let accountId else { tableView.refreshControl?.endRefreshing(); return }
+        Task {
+            await performSync(accountId: accountId)
+            await MainActor.run { tableView.refreshControl?.endRefreshing() }
+        }
+    }
+
+    private func performSync(accountId: String) async {
+        do {
+            _ = try await ChatService.shared.sync(accountId: accountId)
+            await MainActor.run { syncError = nil; reload(scrollToBottom: false) }
+        } catch let e as HarkError {
+            await MainActor.run {
+                syncError = e.message
+                reload(scrollToBottom: false)
+                if !messages.isEmpty {
+                    Toast.show("同步失败：\(e.message)", isError: true, in: view)
+                }
+            }
+        } catch {
+            await MainActor.run {
+                syncError = String(describing: error)
+                reload(scrollToBottom: false)
+            }
+        }
+    }
+
+    private func updateEmptyView() {
+        let show = messages.isEmpty && account?.approval == nil
+        emptyView.isHidden = !show
+        guard show else { return }
+        if let syncError {
+            emptyTitle.text = "同步失败"
+            emptyDetail.text = syncError
+            emptyRetry.isHidden = accountId == nil
+        } else if legacyAccount != nil {
+            emptyTitle.text = "没有可显示的文本"
+            emptyDetail.text = "旧版记录为只读"
+            emptyRetry.isHidden = true
+        } else {
+            emptyTitle.text = "开始与 Hark 对话"
+            emptyDetail.text = "在下方输入消息发送"
+            emptyRetry.isHidden = true
+        }
+    }
+
+    @objc private func keyboardWillChangeFrame(_ note: Notification) {
+        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              let window = view.window else { return }
+        let keyboardTop = window.convert(frame, to: view).minY
+        let overlap = max(0, view.bounds.maxY - keyboardTop)
+        composerBottom?.constant = -overlap
+        let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        UIView.animate(withDuration: duration) { self.view.layoutIfNeeded() }
+        if overlap > 0 { scrollToBottom(animated: false) }
     }
 
     // MARK: composer

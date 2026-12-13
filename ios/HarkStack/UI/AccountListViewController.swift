@@ -21,7 +21,8 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Hark Stack"
+        title = "对话"
+        navigationItem.backButtonTitle = "对话"
         view.backgroundColor = Theme.bg
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .add, target: self, action: #selector(addTapped))
@@ -115,12 +116,14 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     }
 
     private func updateTitle() {
+        // Title stays stable (TG-like); busy state shows in the prompt line
+        // instead of mutating the title / back-button label.
         if loginBusy {
-            title = "登录中…"
+            navigationItem.prompt = "登录中…"
         } else if ChatService.shared.anyBusy {
-            title = "更新中…"
+            navigationItem.prompt = "更新中…"
         } else {
-            title = "Hark Stack"
+            navigationItem.prompt = nil
         }
     }
 
@@ -305,6 +308,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
 
     func openChat(accountId: String) {
         let chat = ChatViewController(store: store, accountId: accountId)
+        chat.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(chat, animated: true)
     }
 
@@ -374,6 +378,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
             openChat(accountId: accounts[indexPath.row].id)
         } else {
             let chat = ChatViewController(store: store, legacyAccount: legacy[indexPath.row])
+            chat.hidesBottomBarWhenPushed = true
             navigationController?.pushViewController(chat, animated: true)
         }
     }
