@@ -238,9 +238,9 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
         tableView.deselectRow(at: indexPath, animated: true)
         switch sections[indexPath.section].rows[indexPath.row] {
         case .proxy:
-            if let list = navigationController?.viewControllers.first as? AccountListViewController {
-                list.showProxySheet()
-            }
+            // From the 设置 tab the list lives in the other tab; present
+            // from self or the sheet never appears.
+            accountList?.showProxySheet(from: self)
         case .action(let title, _):
             handleAction(title)
         default:
@@ -249,8 +249,8 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func handleAction(_ title: String) {
-        guard let list = navigationController?.viewControllers.first as? AccountListViewController
-        else { return }
+        // No list guard up front: refresh/sync/clear must work from the
+        // 设置 tab too, where this stack's root is SettingsViewController.
         switch title {
         case "刷新额度":
             guard let accountId else { return }
@@ -282,14 +282,16 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
                 }
             }
         case "重新登录":
-            list.showLoginSheet(existingId: accountId, title: "重新登录")
+            accountList?.showLoginSheet(existingId: accountId, title: "重新登录", from: self)
         case "修改备注":
-            if let account { list.showRename(account: account) }
+            if let account { accountList?.showRename(account: account, from: self) }
         case "导出对话":
             if let account {
-                list.showExport(title: Format.accountTitle(account), messages: account.messages)
+                accountList?.showExport(title: Format.accountTitle(account),
+                                        messages: account.messages, from: self)
             } else if let legacyAccount {
-                list.showExport(title: legacyAccount.alias, messages: legacyAccount.messages)
+                accountList?.showExport(title: legacyAccount.alias,
+                                        messages: legacyAccount.messages, from: self)
             }
         case "清空本地对话":
             guard let account, let accountId else { return }
@@ -312,8 +314,7 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
             present(sheet, animated: true)
         case "移除账号":
             if let account {
-                list.confirmRemove(account: account)
-                navigationController?.popToRootViewController(animated: true)
+                accountList?.confirmRemove(account: account, from: self)
             }
         default:
             break

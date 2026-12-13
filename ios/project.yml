@@ -1,6 +1,7 @@
 name: HarkStack
 options:
   bundleIdPrefix: com.doimty
+  developmentLanguage: zh-Hans
   deploymentTarget:
     iOS: "15.0"
   createIntermediateGroups: true

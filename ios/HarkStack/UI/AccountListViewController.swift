@@ -10,6 +10,17 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     private let searchController = UISearchController(searchResultsController: nil)
     private var query = ""
     private var loginBusy = false
+    private let busyLabel = UILabel()
+    private lazy var busyTitleView: UIView = {
+        let spinner = UIActivityIndicatorView(style: .medium)
+        spinner.startAnimating()
+        busyLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        busyLabel.textColor = Theme.text
+        let stack = UIStackView(arrangedSubviews: [spinner, busyLabel])
+        stack.spacing = 6
+        stack.alignment = .center
+        return stack
+    }()
     private var welcomeView: UIView?
     private var loginChoices: LoginChoicesView?
 
@@ -116,15 +127,20 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     }
 
     private func updateTitle() {
-        // Title stays stable (TG-like); busy state shows in the prompt line
-        // instead of mutating the title / back-button label.
-        if loginBusy {
-            navigationItem.prompt = "登录中…"
-        } else if ChatService.shared.anyBusy {
-            navigationItem.prompt = "更新中…"
-        } else {
-            navigationItem.prompt = nil
+        // Title stays stable (TG-like); busy state shows as a titleView
+        // spinner. navigationItem.prompt would resize the nav bar by
+        // ~30pt on every toggle and make the list jump.
+        navigationItem.prompt = nil
+        let text: String? = loginBusy ? "登录中…"
+            : (ChatService.shared.anyBusy ? "更新中…" : nil)
+        guard let text else {
+            navigationItem.titleView = nil
+            return
         }
+        busyLabel.text = text
+        let size = busyTitleView.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        busyTitleView.frame = CGRect(origin: .zero, size: size)
+        navigationItem.titleView = busyTitleView
     }
 
     private func showWelcome() {
@@ -176,27 +192,34 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         showLoginSheet(existingId: nil, title: "添加 Hark 账号")
     }
 
-    func showLoginSheet(existingId: String?, title: String) {
+    /// `presenter` = the visible controller asking (e.g. account info
+    /// pushed from the 设置 tab, where this list is in the other tab and
+    /// cannot present). Defaults to self.
+    func showLoginSheet(existingId: String?, title: String,
+                        from presenter: UIViewController? = nil) {
+        let host = presenter ?? self
         let sheet = SheetViewController(title: title)
         let choices = LoginChoicesView()
         choices.onLogin = { [weak self, weak sheet] provider in
             sheet?.dismiss(animated: true) {
-                self?.startLogin(provider: provider, existingId: existingId)
+                self?.startLogin(provider: provider, existingId: existingId, from: host)
             }
         }
         choices.onProxy = { [weak self, weak sheet] in
-            sheet?.dismiss(animated: true) { self?.showProxySheet() }
+            sheet?.dismiss(animated: true) { self?.showProxySheet(from: host) }
         }
         sheet.setContent(choices)
-        present(sheet, animated: true)
+        host.present(sheet, animated: true)
     }
 
-    func startLogin(provider: String, existingId: String?) {
+    func startLogin(provider: String, existingId: String?,
+                    from presenter: UIViewController? = nil) {
         guard !loginBusy else { return }
+        let host = presenter ?? self
         loginBusy = true
         loginChoices?.setBusy(true)
         updateTitle()
-        LoginFlow.login(from: self, provider: provider, existingId: existingId) { [weak self] result in
+        LoginFlow.login(from: host, provider: provider, existingId: existingId) { [weak self] result in
             guard let self else { return }
             self.loginBusy = false
             self.loginChoices?.setBusy(false)
@@ -204,28 +227,35 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
             switch result {
             case .success(let account):
                 self.reload()
-                self.openChat(accountId: account.id)
+                if host === self {
+                    self.openChat(accountId: account.id)
+                } else {
+                    Toast.show("已重新登录", isError: false, in: host.view)
+                }
             case .failure(let error):
                 if error.message != "已取消登录" {
-                    self.showLoginFailure(error, provider: provider, existingId: existingId)
+                    self.showLoginFailure(error, provider: provider,
+                                          existingId: existingId, from: host)
                 }
             }
         }
     }
 
-    private func showLoginFailure(_ error: HarkError, provider: String, existingId: String?) {
+    private func showLoginFailure(_ error: HarkError, provider: String, existingId: String?,
+                                  from presenter: UIViewController? = nil) {
+        let host = presenter ?? self
         let alert = UIAlertController(title: "登录失败", message: error.message,
                                       preferredStyle: .alert)
         if provider == "email" {
             alert.addAction(UIAlertAction(title: "改用 Google 登录", style: .default) { [weak self] _ in
-                self?.startLogin(provider: "google", existingId: existingId)
+                self?.startLogin(provider: "google", existingId: existingId, from: host)
             })
         }
         alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in
-            self?.startLogin(provider: provider, existingId: existingId)
+            self?.startLogin(provider: provider, existingId: existingId, from: host)
         })
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        present(alert, animated: true)
+        host.present(alert, animated: true)
     }
 
     private func startNativeLogin(provider: String, existingId: String?) {
@@ -245,7 +275,8 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         }
     }
 
-    func showProxySheet() {
+    func showProxySheet(from presenter: UIViewController? = nil) {
+        let host = presenter ?? self
         let sheet = SheetViewController(title: "网络代理")
         let body = UILabel()
         body.text = "默认走系统代理/VPN。当前网络连不上 Hark 时可填入你的代理地址，留空为系统代理。修改立即生效。"
@@ -280,17 +311,17 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
                 try? self.store.setProxyUrl(nil)
                 sheet?.dismiss(animated: true)
                 self.loginChoices?.refreshProxyValue()
-                Toast.show("已恢复系统代理", isError: false, in: self.view)
+                Toast.show("已恢复系统代理", isError: false, in: host.view)
             } else if let valid = HarkAPI.validateProxyURL(raw) {
                 try? self.store.setProxyUrl(valid)
                 sheet?.dismiss(animated: true)
                 self.loginChoices?.refreshProxyValue()
-                Toast.show("代理已保存", isError: false, in: self.view)
+                Toast.show("代理已保存", isError: false, in: host.view)
             } else {
-                Toast.show("代理地址无效，请检查格式", isError: true, in: self.view)
+                Toast.show("代理地址无效，请检查格式", isError: true, in: host.view)
             }
         }
-        present(sheet, animated: true)
+        host.present(sheet, animated: true)
     }
 
     @objc private func pullRefresh() {
@@ -432,7 +463,8 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
 
     // MARK: sheets
 
-    func showRename(account: Account) {
+    func showRename(account: Account, from presenter: UIViewController? = nil) {
+        let host = presenter ?? self
         let sheet = SheetViewController(title: "修改备注")
         let field = UITextField()
         field.text = Format.accountTitle(account)
@@ -449,16 +481,18 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         sheet.addAction(title: "保存", style: .strong) { [weak self, weak sheet] in
             let alias = (field.text ?? "").trimmingCharacters(in: .whitespaces)
             if alias.isEmpty || alias.count > 48 {
-                if let self { Toast.show("请输入 1 至 48 个字符", isError: true, in: self.view) }
+                Toast.show("请输入 1 至 48 个字符", isError: true, in: host.view)
                 return
             }
             try? self?.store.update(id: account.id) { $0.alias = alias }
             sheet?.dismiss(animated: true)
         }
-        present(sheet, animated: true)
+        host.present(sheet, animated: true)
     }
 
-    func showExport(title: String, messages: [ChatMessage]) {
+    func showExport(title: String, messages: [ChatMessage],
+                    from presenter: UIViewController? = nil) {
+        let host = presenter ?? self
         let sheet = SheetViewController(title: "导出为 Markdown")
         let text = messages.map { message in
             "## \(message.isUser ? "我" : "Hark")\n\n\(message.content)"
@@ -476,10 +510,11 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
             UIPasteboard.general.string = text
             sheet?.updateActionTitle(at: 0, title: "已复制")
         }
-        present(sheet, animated: true)
+        host.present(sheet, animated: true)
     }
 
-    func confirmRemove(account: Account) {
+    func confirmRemove(account: Account, from presenter: UIViewController? = nil) {
+        let host = presenter ?? self
         let sheet = SheetViewController(title: "移除这个账号？")
         let body = UILabel()
         body.text = "将删除「\(Format.accountTitle(account))」在本机的登录信息和对话，不可撤销。不会删除 Hark 服务器上的对话。"
@@ -497,17 +532,17 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
                     CookieSync.deleteFromSystemStores()
                     try self.store.forget(id: account.id)
                 } catch {
-                    Toast.show("账号已移除，钥匙串清理将在下次打开时重试", isError: true, in: self.view)
+                    Toast.show("账号已移除，钥匙串清理将在下次打开时重试", isError: true, in: host.view)
                 }
             } catch let e as AccountStore.StoreError {
-                Toast.show(e.message, isError: true, in: self.view)
+                Toast.show(e.message, isError: true, in: host.view)
             } catch {
-                Toast.show(String(describing: error), isError: true, in: self.view)
+                Toast.show(String(describing: error), isError: true, in: host.view)
             }
             sheet?.dismiss(animated: true)
             self.reload()
         }
-        present(sheet, animated: true)
+        host.present(sheet, animated: true)
     }
 }
 
@@ -687,5 +722,18 @@ final class WaveView: UIView {
             UIBezierPath(roundedRect: barRect, cornerRadius: 2).fill()
             x += barWidth + gap
         }
+    }
+}
+
+extension UIViewController {
+    /// The chat-list controller in the first tab, reachable from any tab
+    /// (account info pushed from 设置 has no list in its own stack).
+    var accountList: AccountListViewController? {
+        let tabs = tabBarController
+            ?? (view.window?.rootViewController as? UITabBarController)
+        return tabs?.viewControllers?
+            .compactMap { ($0 as? UINavigationController)?.viewControllers.first
+                as? AccountListViewController }
+            .first
     }
 }

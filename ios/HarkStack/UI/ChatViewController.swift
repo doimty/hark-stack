@@ -15,6 +15,10 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private let sendButton = UIButton(type: .system)
     private let attachButton = UIButton(type: .system)
     private let attachmentStrip = UIStackView()
+    private let composerStack = UIStackView()
+    private let inputRow = UIView()
+    private var inputHeight: NSLayoutConstraint!
+    private var sendWidth: NSLayoutConstraint!
     private let pinnedBar = UIView()
     private let pinnedBody = UILabel()
     private let scrollDownButton = UIButton(type: .system)
@@ -32,8 +36,11 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private var finderIndex = 0
     private var lastMessageCount = 0
     private var composerBottom: NSLayoutConstraint?
-    private var syncError: String?
+    private enum SyncPhase { case idle, syncing, failed(String) }
+    private var syncPhase: SyncPhase = .idle
+    private var cachedCookieHeader: String?
     private let emptyView = UIView()
+    private let emptySpinner = UIActivityIndicatorView(style: .medium)
     private let emptyTitle = UILabel()
     private let emptyDetail = UILabel()
     private let emptyRetry = UIButton(type: .system)
@@ -93,8 +100,16 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         }
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Keyboard notifications are ignored off-screen; don't come back
+        // with the composer stuck in the raised position.
+        if !inputField.isFirstResponder { composerBottom?.constant = 0 }
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        view.endEditing(true)
         if let accountId {
             try? store.update(id: accountId) { $0.unreadCount = 0 }
         }
@@ -107,15 +122,21 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         titleStack.spacing = 0
         titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
         titleLabel.textColor = Theme.text
+        titleLabel.lineBreakMode = .byTruncatingTail
         subtitleLabel.font = .systemFont(ofSize: 13)
         subtitleLabel.textColor = Theme.text2
+        subtitleLabel.lineBreakMode = .byTruncatingTail
         let titleButton = UIButton(type: .system)
+        // Determinate size so the nav bar can lay out (and truncate)
+        // instead of squeezing the back button down to "Back".
+        titleButton.frame = CGRect(x: 0, y: 0, width: 180, height: 44)
         titleButton.addSubview(titleStack)
         titleStack.translatesAutoresizingMaskIntoConstraints = false
         titleStack.isUserInteractionEnabled = false
         NSLayoutConstraint.activate([
             titleStack.centerXAnchor.constraint(equalTo: titleButton.centerXAnchor),
             titleStack.centerYAnchor.constraint(equalTo: titleButton.centerYAnchor),
+            titleStack.widthAnchor.constraint(lessThanOrEqualTo: titleButton.widthAnchor),
         ])
         titleButton.accessibilityLabel = "账号信息"
         titleButton.addAction(UIAction { [weak self] _ in self?.openInfo() }, for: .touchUpInside)
@@ -215,11 +236,19 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             hairline.heightAnchor.constraint(equalToConstant: 0.5),
         ])
 
+        // Vertical stack: a hidden attachment strip collapses to zero
+        // height inside a stack. As a plain subview with no height
+        // constraint it left the composer's height ambiguous, and the
+        // (near-black) composer could stretch over the whole table.
         attachmentStrip.axis = .horizontal
         attachmentStrip.spacing = 6
         attachmentStrip.isHidden = true
-        composerBar.addSubview(attachmentStrip)
-        attachmentStrip.translatesAutoresizingMaskIntoConstraints = false
+        composerStack.axis = .vertical
+        composerStack.spacing = 6
+        composerStack.addArrangedSubview(attachmentStrip)
+        composerStack.addArrangedSubview(inputRow)
+        composerBar.addSubview(composerStack)
+        composerStack.translatesAutoresizingMaskIntoConstraints = false
 
         attachButton.setImage(UIImage(systemName: "paperclip"), for: .normal)
         attachButton.tintColor = Theme.text2
@@ -246,29 +275,48 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         sendButton.addAction(UIAction { [weak self] _ in self?.sendTapped() }, for: .touchUpInside)
 
         for sub in [attachButton, inputField, sendButton] {
-            composerBar.addSubview(sub)
+            inputRow.addSubview(sub)
             sub.translatesAutoresizingMaskIntoConstraints = false
         }
+        inputHeight = inputField.heightAnchor.constraint(equalToConstant: 36)
+        sendWidth = sendButton.widthAnchor.constraint(equalToConstant: 32)
         NSLayoutConstraint.activate([
-            attachmentStrip.leadingAnchor.constraint(equalTo: composerBar.leadingAnchor, constant: 12),
-            attachmentStrip.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor, constant: -12),
-            attachmentStrip.topAnchor.constraint(equalTo: composerBar.topAnchor, constant: 8),
-            attachButton.leadingAnchor.constraint(equalTo: composerBar.leadingAnchor, constant: 8),
-            attachButton.bottomAnchor.constraint(equalTo: composerBar.safeAreaLayoutGuide.bottomAnchor, constant: -7),
+            composerStack.leadingAnchor.constraint(equalTo: composerBar.leadingAnchor, constant: 8),
+            composerStack.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor, constant: -8),
+            composerStack.topAnchor.constraint(equalTo: composerBar.topAnchor, constant: 6),
+            composerStack.bottomAnchor.constraint(
+                equalTo: composerBar.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+            attachButton.leadingAnchor.constraint(equalTo: inputRow.leadingAnchor),
+            attachButton.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor),
             attachButton.widthAnchor.constraint(equalToConstant: 36),
             attachButton.heightAnchor.constraint(equalToConstant: 36),
             inputField.leadingAnchor.constraint(equalTo: attachButton.trailingAnchor, constant: 6),
-            inputField.topAnchor.constraint(equalTo: attachmentStrip.bottomAnchor, constant: 6),
-            inputField.bottomAnchor.constraint(equalTo: composerBar.safeAreaLayoutGuide.bottomAnchor, constant: -6),
-            inputField.heightAnchor.constraint(greaterThanOrEqualToConstant: 36),
-            inputField.heightAnchor.constraint(lessThanOrEqualToConstant: 132),
+            inputField.topAnchor.constraint(equalTo: inputRow.topAnchor),
+            inputField.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor),
+            inputHeight,
             sendButton.leadingAnchor.constraint(equalTo: inputField.trailingAnchor, constant: 6),
-            sendButton.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor, constant: -8),
-            sendButton.bottomAnchor.constraint(equalTo: composerBar.safeAreaLayoutGuide.bottomAnchor, constant: -9),
-            sendButton.widthAnchor.constraint(equalToConstant: 32),
+            sendButton.trailingAnchor.constraint(equalTo: inputRow.trailingAnchor),
+            sendButton.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor, constant: -2),
+            sendWidth,
             sendButton.heightAnchor.constraint(equalToConstant: 32),
         ])
         updateSendButton()
+    }
+
+    /// Grow with content up to 132pt, then scroll inside. A fixed height
+    /// constraint (vs >=36/<=132 + scrolling off) keeps the composer
+    /// height unambiguous at every line count.
+    private func updateInputHeight() {
+        let width = inputField.bounds.width
+        guard width > 0 else { return }
+        let fit = ceil(inputField.sizeThatFits(
+            CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        inputField.isScrollEnabled = fit > 132
+        let target = min(max(fit, 36), 132)
+        if inputHeight.constant != target {
+            inputHeight.constant = target
+            view.layoutIfNeeded()
+        }
     }
 
     private func setupScrollDown() {
@@ -325,6 +373,13 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func reload(scrollToBottom: Bool) {
+        // Cache the session cookie once per reload; cellForRow must not
+        // hit the keychain for every cell.
+        if let account, !account.expired {
+            cachedCookieHeader = try? AuthService.loadSession(store: store, account: account).header
+        } else {
+            cachedCookieHeader = nil
+        }
         // Header
         if let account {
             titleLabel.text = Format.accountTitle(account)
@@ -365,13 +420,23 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         // Composer variant
         let expired = account?.expired ?? false
         let legacy = legacyAccount != nil
-        inputField.isHidden = expired || legacy
+        // Expired: keep the input visible but disabled so the composer
+        // layout stays put; hiding it left the re-login button squeezed
+        // into the 32pt send slot (and possibly still hidden).
+        inputField.isHidden = legacy
+        inputField.isEditable = !expired
+        inputField.alpha = expired ? 0.5 : 1
         attachButton.isHidden = expired || legacy
+        attachButton.alpha = expired ? 0 : 1
         sendButton.isHidden = legacy
+        sendWidth.constant = expired ? 76 : 32
         if expired {
+            sendButton.isHidden = false
+            sendButton.alpha = 1
+            sendButton.backgroundColor = Theme.accent
             sendButton.setImage(nil, for: .normal)
             sendButton.setTitle("重新登录", for: .normal)
-            sendButton.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
+            sendButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
             sendButton.layer.cornerRadius = 14
         } else {
             sendButton.setTitle(nil, for: .normal)
@@ -461,7 +526,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             guard let self, let accountId = self.accountId else { return }
             Task { await self.performSync(accountId: accountId) }
         }, for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [icon, emptyTitle, emptyDetail, emptyRetry])
+        emptySpinner.hidesWhenStopped = true
+        let stack = UIStackView(arrangedSubviews: [icon, emptySpinner, emptyTitle, emptyDetail, emptyRetry])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 10
@@ -493,22 +559,33 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         }
     }
 
+    @MainActor
     private func performSync(accountId: String) async {
+        // Same-account refresh/login in flight (e.g. list pull-to-refresh)
+        // is not a sync failure: wait for it instead of surfacing
+        // ChatService's "请等待当前操作完成" as one.
+        var waits = 0
+        while let busy = ChatService.shared.busyAction(accountId: accountId),
+              busy == .refresh || busy == .login, waits < 30 {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            waits += 1
+        }
+        if let busy = ChatService.shared.busyAction(accountId: accountId),
+           busy == .send || busy == .approval {
+            return // send/approval flows write messages back themselves
+        }
+        syncPhase = .syncing
+        reload(scrollToBottom: false)
         do {
             _ = try await ChatService.shared.sync(accountId: accountId)
-            await MainActor.run { syncError = nil; reload(scrollToBottom: false) }
-        } catch let e as HarkError {
-            await MainActor.run {
-                syncError = e.message
-                reload(scrollToBottom: false)
-                if !messages.isEmpty {
-                    Toast.show("同步失败：\(e.message)", isError: true, in: view)
-                }
-            }
+            syncPhase = .idle
+            reload(scrollToBottom: !messages.isEmpty)
         } catch {
-            await MainActor.run {
-                syncError = String(describing: error)
-                reload(scrollToBottom: false)
+            let text = (error as? HarkError)?.message ?? String(describing: error)
+            syncPhase = .failed(text)
+            reload(scrollToBottom: false)
+            if !messages.isEmpty {
+                Toast.show("同步失败：\(text)", isError: true, in: view)
             }
         }
     }
@@ -516,27 +593,41 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private func updateEmptyView() {
         let show = messages.isEmpty && account?.approval == nil
         emptyView.isHidden = !show
-        guard show else { return }
-        if let syncError {
-            emptyTitle.text = "同步失败"
-            emptyDetail.text = syncError
-            emptyRetry.isHidden = accountId == nil
-        } else if legacyAccount != nil {
-            emptyTitle.text = "没有可显示的文本"
-            emptyDetail.text = "旧版记录为只读"
+        guard show else {
+            emptySpinner.stopAnimating()
+            return
+        }
+        switch syncPhase {
+        case .syncing:
+            emptySpinner.startAnimating()
+            emptyTitle.text = "正在同步…"
+            emptyDetail.text = "正在从 Hark 拉取对话记录"
             emptyRetry.isHidden = true
-        } else {
-            emptyTitle.text = "开始与 Hark 对话"
-            emptyDetail.text = "在下方输入消息发送"
+        case .failed(let text):
+            emptySpinner.stopAnimating()
+            emptyTitle.text = "同步失败"
+            emptyDetail.text = text
+            emptyRetry.isHidden = accountId == nil
+        case .idle:
+            emptySpinner.stopAnimating()
+            if legacyAccount != nil {
+                emptyTitle.text = "没有可显示的文本"
+                emptyDetail.text = "旧版记录为只读"
+            } else {
+                emptyTitle.text = "还没有消息"
+                emptyDetail.text = "在下方输入，开始与 Hark 对话"
+            }
             emptyRetry.isHidden = true
         }
     }
 
     @objc private func keyboardWillChangeFrame(_ note: Notification) {
-        guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-              let window = view.window else { return }
-        let keyboardTop = window.convert(frame, to: view).minY
-        let overlap = max(0, view.bounds.maxY - keyboardTop)
+        guard view.window != nil,
+              let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+        else { return }
+        // Keyboard frames are in screen coordinates.
+        let frame = view.convert(end, from: UIScreen.main.coordinateSpace)
+        let overlap = max(0, view.bounds.maxY - frame.minY)
         composerBottom?.constant = -overlap
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         UIView.animate(withDuration: duration) { self.view.layoutIfNeeded() }
@@ -545,7 +636,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     // MARK: composer
 
-    func textViewDidChange(_ textView: UITextView) { updateSendButton() }
+    func textViewDidChange(_ textView: UITextView) { updateSendButton(); updateInputHeight() }
 
     private func updateSendButton() {
         if account?.expired == true { return }
@@ -571,9 +662,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private func sendTapped() {
         guard let accountId, let account else { return }
         if account.expired {
-            if let list = navigationController?.viewControllers.first as? AccountListViewController {
-                list.showLoginSheet(existingId: accountId, title: "重新登录")
-            }
+            accountList?.showLoginSheet(existingId: accountId, title: "重新登录", from: self)
             return
         }
         if busy == .send || busy == .approval {
@@ -614,6 +703,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         guard let accountId else { return }
         let files = pendingFiles
         inputField.text = ""
+        updateInputHeight()
         pendingFiles = []
         refreshAttachmentStrip()
         updateSendButton()
@@ -629,6 +719,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
                     Toast.show(e.message, isError: true, in: self.view)
                     // Restore draft on failure if composer is empty.
                     if self.inputField.text.isEmpty { self.inputField.text = text }
+                    self.updateInputHeight()
                     self.updateSendButton()
                 }
             } catch {
@@ -803,18 +894,18 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         case .message(let index, let first, let last):
             let cell = tableView.dequeueReusableCell(withIdentifier: "message", for: indexPath) as! MessageCell
             let message = messages[index]
-            var cookieHeader: String?
-            if let account, let session = try? AuthService.loadSession(store: store, account: account) {
-                cookieHeader = session.header
-            }
             cell.configure(message: message, groupFirst: first, groupLast: last,
                            legacy: legacyAccount != nil, highlight: finderQuery,
-                           cookieHeader: cookieHeader)
+                           cookieHeader: cachedCookieHeader)
             cell.onAlert = { [weak self] in self?.showMessageSheet(message: message) }
             cell.onLink = { [weak self] url in self?.openLink(url) }
-            let longPress = UILongPressGestureRecognizer(target: self, action: #selector(bubbleLongPress(_:)))
-            longPress.minimumPressDuration = 0.55
-            cell.contentView.addGestureRecognizer(longPress)
+            if cell.contentView.gestureRecognizers?
+                .contains(where: { $0 is UILongPressGestureRecognizer }) != true {
+                let longPress = UILongPressGestureRecognizer(
+                    target: self, action: #selector(bubbleLongPress(_:)))
+                longPress.minimumPressDuration = 0.55
+                cell.contentView.addGestureRecognizer(longPress)
+            }
             cell.contentView.tag = index
             return cell
         case .typing(let streaming):

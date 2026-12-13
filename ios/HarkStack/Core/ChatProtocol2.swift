@@ -535,6 +535,10 @@ extension ChatProtocol {
 
         let ordered = orderedSnapshotMessages(frames: frames, cid: cid)
         let eligible = ordered.filter { snapshotMessageKeep($0) }
+        // Distinguish "server really empty" (frames=0) from "parser
+        // dropped everything" (parsed>0, kept=0) in device Console.
+        NSLog("[hark-sync] cid=%@ frames=%d parsed=%d kept=%d",
+              cid, frames.count, ordered.count, eligible.count)
         let resolveIndices = Set(eligible.enumerated().filter { _, m in
             m.role.lowercased() == "assistant"
                 && (!m.artifacts.isEmpty || !m.attachments.isEmpty)

@@ -6,6 +6,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
+        applyBarAppearance()
         let window = UIWindow(windowScene: windowScene)
         let store = AccountStore.shared
 
@@ -33,5 +34,35 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = tabs
         window.makeKeyAndVisible()
         self.window = window
+    }
+
+    /// iOS 15: without scrollEdgeAppearance the nav/tab bars go fully
+    /// transparent at the scroll edge — with short content the tab bar
+    /// looks missing entirely. Keep bars translucent (default): opaque
+    /// bars + hidesBottomBarWhenPushed jump in height on push in iOS 15.
+    private func applyBarAppearance() {
+        let nav = UINavigationBarAppearance()
+        nav.configureWithDefaultBackground()
+        nav.backgroundColor = Theme.navBg
+        nav.shadowColor = Theme.sep
+        nav.titleTextAttributes = [.foregroundColor: Theme.text]
+        let navBar = UINavigationBar.appearance()
+        navBar.standardAppearance = nav
+        navBar.compactAppearance = nav
+        navBar.scrollEdgeAppearance = nav
+        navBar.tintColor = Theme.accent
+
+        let tab = UITabBarAppearance()
+        tab.configureWithDefaultBackground()
+        tab.backgroundColor = Theme.navBg
+        tab.shadowColor = Theme.sep
+        let item = tab.stackedLayoutAppearance
+        item.normal.iconColor = Theme.text2
+        item.normal.titleTextAttributes = [.foregroundColor: Theme.text2]
+        item.selected.iconColor = Theme.accent
+        item.selected.titleTextAttributes = [.foregroundColor: Theme.accent]
+        let tabBar = UITabBar.appearance()
+        tabBar.standardAppearance = tab
+        tabBar.scrollEdgeAppearance = tab
     }
 }

@@ -1,7 +1,7 @@
 // iOS 15.0-targeted polyfills for the Hark login page (original code).
 // Safari 15.1 lacks several ES2022+ methods that modern frontends use;
 // syntax-level features (e.g. static blocks) cannot be polyfilled.
-// Injected at document start, main frame only.
+// Injected at document start, all frames (small file, once per frame).
 (function () {
   'use strict';
   function def(obj, name, value) {
@@ -94,6 +94,30 @@
     }
     return this.split(String(search)).join(String(replacement));
   });
+  // ES2023 array copy methods (Safari 16+)
+  def(Array.prototype, 'toSorted', function (cmp) { return Array.prototype.slice.call(this).sort(cmp); });
+  def(Array.prototype, 'toReversed', function () { return Array.prototype.slice.call(this).reverse(); });
+  def(Array.prototype, 'toSpliced', function () {
+    var a = Array.prototype.slice.call(this); Array.prototype.splice.apply(a, arguments); return a; });
+  def(Array.prototype, 'with', function (i, v) {
+    var a = Array.prototype.slice.call(this); i = Math.trunc(i) || 0; if (i < 0) i += a.length;
+    if (i < 0 || i >= a.length) throw new RangeError('Invalid index'); a[i] = v; return a; });
+  // AbortSignal.timeout (Safari 16+)
+  if (window.AbortSignal) def(AbortSignal, 'timeout', function (ms) {
+    var c = new AbortController(); setTimeout(function () { c.abort(); }, ms); return c.signal; });
+  // <dialog> (Safari 15.4+): minimal fallback
+  if (typeof window.HTMLDialogElement === 'undefined') {
+    var HP = HTMLElement.prototype;
+    def(HP, 'showModal', function () { this.setAttribute('open', '');
+      this.style.position = 'fixed'; this.style.inset = '0'; this.style.margin = 'auto';
+      this.style.zIndex = '2147483646'; });
+    def(HP, 'show', function () { this.setAttribute('open', ''); });
+    def(HP, 'close', function (rv) { this.removeAttribute('open');
+      if (rv !== undefined) this.returnValue = rv; this.dispatchEvent(new Event('close')); });
+    var st = document.createElement('style');
+    st.textContent = 'dialog:not([open]){display:none!important}';
+    (document.head || document.documentElement).appendChild(st);
+  }
   // globalThis (13+) guard
   if (typeof window.globalThis === 'undefined') { window.globalThis = window; }
 })();

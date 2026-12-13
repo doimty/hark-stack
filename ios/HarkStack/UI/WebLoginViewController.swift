@@ -7,17 +7,25 @@ import UIKit
 /// page renders as a white screen — the Hark frontend bundle needs JS the
 /// 15.1 WebKit cannot run (syntax-level gaps cannot be polyfilled).
 /// So the primary path is a fluxdo-style lightweight page: local HTML with
-/// baseURL https://app.hark.com (same origin, cookies land in the default
-/// data store), only an email/password form, JS fetch with
-/// credentials:'include' to the better-auth email sign-in endpoint.
-/// If the server demands a CAPTCHA, or the user asks, fall back to the
-/// full web page (with polyfill + visible JS-error overlay instead of a
-/// silent white screen, and blank-page detection that offers the switch).
+/// baseURL https://app.hark.com (same origin), only an email/password
+/// form, JS fetch with credentials:'include' to the better-auth email
+/// sign-in endpoint. The lightweight page renders the CAPTCHA widget
+/// itself (provider + sitekey auto-discovered from Hark's own login
+/// page/bundles, or captchaOverride below) and sends the token in the
+/// x-captcha-response header — without a token the server answers
+/// CAPTCHA_REQUIRED every time, and auto-switching to the full page
+/// would just white-screen again, so a captcha failure stays on the
+/// lightweight page with a visible message; the full page (polyfill +
+/// visible JS-error overlay + blank-page detection) is user-initiated
+/// only via the top-right button.
 ///
 /// Success = in-webview fetch of /api/auth/get-session returns a user,
 /// then cookies read via WKHTTPCookieStore.getAllCookies (HttpOnly incl.).
-/// Default website data store kept so the web session can silently
-/// re-login later; stale auth cookies are NOT injected before login.
+/// The webview uses a NON-persistent data store: finishLogin dual-writes
+/// the session into WKWebsiteDataStore.default(), so a default-store
+/// webview would see another account's session and "log in" as them.
+/// The captured session lives in the keychain; the webview needs no
+/// persistence of its own.
 final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUIDelegate,
                                     WKScriptMessageHandler {
     private let completion: (Result<String, HarkError>) -> Void
@@ -29,6 +37,12 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     private let timeout: TimeInterval = 600
     private var popupWebView: WKWebView?
     private var showingFullPage = false
+
+    /// Hardcode after capturing the real sign-in request, e.g.
+    /// ["provider": "turnstile", "sitekey": "0x4AAAA..."]; nil = the
+    /// lightweight page auto-discovers provider + sitekey from Hark's
+    /// own /login HTML and entry scripts.
+    static var captchaOverride: [String: String]? = nil
     private var blankCheckWork: DispatchWorkItem?
     private let statusLabel = UILabel()
 
@@ -49,7 +63,7 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
             title: "完整网页", style: .plain, target: self, action: #selector(fullPageTapped))
 
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .default()
+        config.websiteDataStore = .nonPersistent() // isolate: default store may hold another account's session
         config.defaultWebpagePreferences.allowsContentJavaScript = true
 
         // Polyfill at document start. All frames (the file is small; the
@@ -127,8 +141,14 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         showingFullPage = false
         navigationItem.rightBarButtonItem?.title = "完整网页"
         statusLabel.isHidden = true
-        webView.loadHTMLString(Self.lightweightHTML,
-                               baseURL: URL(string: "https://app.hark.com"))
+        var capJSON = "null"
+        if let override = Self.captchaOverride,
+           let data = try? JSONSerialization.data(withJSONObject: override),
+           let text = String(data: data, encoding: .utf8) {
+            capJSON = text
+        }
+        let html = Self.lightweightHTML.replacingOccurrences(of: "__HARK_CAP__", with: capJSON)
+        webView.loadHTMLString(html, baseURL: URL(string: "https://app.hark.com"))
     }
 
     private func loadFullPage() {
@@ -193,12 +213,15 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
                 statusLabel.isHidden = false
             }
         case "harkLoginEvent":
-            // Lightweight page reports: "captcha" | "error:<msg>" | "ok"
+            // Lightweight page reports: "cap:<provider>:<sitekey>" |
+            // "captcha:..." | "error:<msg>" | "ok"
             let event = String(describing: message.body)
-            if event == "captcha" {
-                statusLabel.text = "服务器要求验证码，正在切换完整网页登录…"
+            NSLog("[hark-web-login] %@", event)
+            if event.hasPrefix("captcha") {
+                // Do NOT auto-switch to the full page: it white-screens
+                // on iOS 15.1, which would loop straight back here.
+                statusLabel.text = "验证码未通过，可点右上角「完整网页」重试"
                 statusLabel.isHidden = false
-                loadFullPage()
             } else if event.hasPrefix("error:") {
                 statusLabel.text = String(event.dropFirst(6))
                 statusLabel.isHidden = false
@@ -287,7 +310,7 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     }
 
     private func captureCookies(retriesLeft: Int) {
-        WKWebsiteDataStore.default().httpCookieStore.getAllCookies { [weak self] cookies in
+        webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
             guard let self, !self.finished else { return }
             let harkCookies = cookies.filter { cookie in
                 let domain = CookieJar.normalizeDomain(cookie.domain)
@@ -335,10 +358,13 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     // Same-origin (baseURL app.hark.com) minimal form. Posts to the
     // better-auth email endpoint verified from this VM:
     // POST /api/auth/sign-in/email {email, password}
-    //   -> 403 {code:"CAPTCHA_REQUIRED"} for non-browser clients;
-    //      in-webview it may pass invisibly, or still demand a token,
-    //      in which case we switch to the full page.
-    // ES2019-safe JS only, so iOS 15.1 WebKit runs it as-is.
+    //   -> 403 {code:"CAPTCHA_REQUIRED"} without a captcha token. The
+    //      browser flow only looks invisible because Hark's frontend
+    //      runs a captcha widget; this page renders the widget itself
+    //      (auto-discovered provider/sitekey, token in the
+    //      x-captcha-response header — better-auth captcha plugin
+    //      default; confirm by capturing the real request).
+    // ES2017-safe JS only, so iOS 15.1 WebKit runs it as-is.
     private static let lightweightHTML = """
     <!doctype html>
     <html lang="zh-CN"><head><meta charset="utf-8">
@@ -368,52 +394,124 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
       <input id="password" type="password" autocomplete="current-password" placeholder="密码">
       <button id="go" type="button">登录</button>
       <div id="msg"></div>
+      <div id="cap" style="margin-top:16px"></div>
     </div>
+    <script>window.__HARK_CAP = __HARK_CAP__;</script>
     <script>
     (function () {
-      var email = document.getElementById('email');
-      var password = document.getElementById('password');
-      var go = document.getElementById('go');
-      var msg = document.getElementById('msg');
-      function report(v) {
-        try { window.webkit.messageHandlers.harkLoginEvent.postMessage(v); } catch (e) {}
+      var CAP = window.__HARK_CAP || null;
+      var CAP_HEADER = 'x-captcha-response';
+      var email = document.getElementById('email'), password = document.getElementById('password');
+      var go = document.getElementById('go'), msg = document.getElementById('msg');
+      var widgetId = null, pending = null;
+      function report(v) { try { window.webkit.messageHandlers.harkLoginEvent.postMessage(v); } catch (e) {} }
+      function fail(t) { msg.style.color = '#ff3b30'; msg.textContent = t; go.disabled = false; go.textContent = '登录'; }
+      function loadScript(src) {
+        return new Promise(function (res, rej) {
+          if (document.querySelector('script[src="' + src + '"]')) { res(); return; }
+          var sc = document.createElement('script'); sc.src = src; sc.async = true;
+          sc.onload = function () { res(); };
+          sc.onerror = function () { rej(new Error('无法加载验证码脚本')); };
+          document.head.appendChild(sc);
+        });
       }
-      function fail(text) { msg.textContent = text; go.disabled = false; go.textContent = '登录'; }
+      // Find the captcha provider + sitekey in Hark's own login page
+      // HTML and entry scripts (same-origin fetch).
+      function discover() {
+        if (CAP) return Promise.resolve(CAP);
+        return fetch('/login', { credentials: 'include' }).then(function (r) { return r.text(); })
+          .then(function (html) {
+            var srcs = [], m, re = /<(?:script[^>]+src|link[^>]+href)="([^"]+\.js[^"]*)"/g;
+            while ((m = re.exec(html)) !== null) srcs.push(m[1]);
+            return Promise.all(srcs.slice(0, 60).map(function (u) {
+              return fetch(u).then(function (r) { return r.text(); }).catch(function () { return ''; });
+            })).then(function (b) { return html + '\n' + b.join('\n'); });
+          })
+          .then(function (all) {
+            var t = all.match(/0x4AAAA[0-9A-Za-z_-]{12,}/);
+            if (t) return { provider: 'turnstile', sitekey: t[0] };
+            var h = all.match(/hcaptcha[\s\S]{0,400}?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/);
+            if (h) return { provider: 'hcaptcha', sitekey: h[1] };
+            var g = all.match(/6L[0-9A-Za-z_-]{38}/);
+            if (g) return { provider: 'recaptcha', sitekey: g[0] };
+            return null;
+          })
+          .then(function (f) {
+            CAP = f;
+            report('cap:' + (f ? f.provider + ':' + f.sitekey : 'none'));
+            return f;
+          });
+      }
+      function getToken(cap) {
+        if (!cap) return Promise.resolve(null);
+        if (cap.provider === 'turnstile') {
+          return loadScript('https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit').then(function () {
+            return new Promise(function (res, rej) {
+              if (widgetId !== null) { try { window.turnstile.remove(widgetId); } catch (e) {} }
+              widgetId = window.turnstile.render('#cap', {
+                sitekey: cap.sitekey, appearance: 'interaction-only', callback: res,
+                'error-callback': function (c) { rej(new Error('Turnstile 失败：' + c)); }
+              });
+            });
+          });
+        }
+        if (cap.provider === 'hcaptcha') {
+          return loadScript('https://js.hcaptcha.com/1/api.js?render=explicit').then(function () {
+            return new Promise(function (res, rej) {
+              pending = { res: res, rej: rej };
+              if (widgetId === null) {
+                widgetId = window.hcaptcha.render('cap', { sitekey: cap.sitekey, size: 'invisible',
+                  callback: function (t) { if (pending) pending.res(t); },
+                  'error-callback': function (e) { if (pending) pending.rej(new Error('hCaptcha 失败：' + e)); } });
+              } else { window.hcaptcha.reset(widgetId); }
+              window.hcaptcha.execute(widgetId);
+            });
+          });
+        }
+        return loadScript('https://www.google.com/recaptcha/api.js?render=' + encodeURIComponent(cap.sitekey))
+          .then(function () {
+            return new Promise(function (res, rej) {
+              window.grecaptcha.ready(function () {
+                window.grecaptcha.execute(cap.sitekey, { action: 'login' }).then(res, rej);
+              });
+            });
+          });
+      }
       function submit() {
         var e = email.value.trim(), p = password.value;
         if (!e || !p) { fail('请输入邮箱和密码'); return; }
-        go.disabled = true; go.textContent = '登录中…'; msg.textContent = '';
-        fetch('/api/auth/sign-in/email', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: e, password: p })
-        }).then(function (r) {
-          return r.text().then(function (t) { return { status: r.status, text: t }; });
-        }).then(function (res) {
-          var data = null;
-          try { data = JSON.parse(res.text); } catch (e2) {}
-          if (res.status >= 200 && res.status < 300) {
-            msg.style.color = '#34c759'; msg.textContent = '登录成功，正在进入…';
-            report('ok');
-            return;
-          }
-          var code = data && data.code ? String(data.code) : '';
-          if (code.indexOf('CAPTCHA') >= 0 || res.text.indexOf('CAPTCHA') >= 0) {
-            fail('服务器要求验证码，正在切换完整网页…');
-            report('captcha');
-            return;
-          }
-          fail((data && data.message) ? String(data.message)
-               : ('登录失败（HTTP ' + res.status + '）'));
-        }).catch(function (err) {
-          fail('网络错误：' + (err && err.message ? err.message : err));
-        });
+        go.disabled = true; go.textContent = '验证中…'; msg.textContent = '';
+        discover().catch(function () { return null; })
+          .then(getToken)
+          .then(function (token) {
+            go.textContent = '登录中…';
+            var headers = { 'Content-Type': 'application/json' };
+            if (token) headers[CAP_HEADER] = token;
+            return fetch('/api/auth/sign-in/email', { method: 'POST', credentials: 'include',
+              headers: headers, body: JSON.stringify({ email: e, password: p }) });
+          })
+          .then(function (r) { return r.text().then(function (t) { return { status: r.status, text: t }; }); })
+          .then(function (res) {
+            var data = null; try { data = JSON.parse(res.text); } catch (x) {}
+            if (res.status >= 200 && res.status < 300) {
+              msg.style.color = '#34c759'; msg.textContent = '登录成功，正在进入…';
+              report('ok'); return;
+            }
+            var code = data && data.code ? String(data.code) : '';
+            if (/captcha/i.test(code) || /captcha/i.test(res.text)) {
+              fail('验证码未通过（' + (CAP ? CAP.provider : '未找到验证码配置') + '）');
+              report('captcha:' + res.status + ':' + res.text.slice(0, 160)); return;
+            }
+            fail(data && data.message ? String(data.message) : ('登录失败（HTTP ' + res.status + '）'));
+          })
+          .catch(function (err) {
+            var t = err && err.message ? err.message : String(err);
+            fail('出错：' + t); report('error:' + t);
+          });
       }
       go.addEventListener('click', submit);
-      password.addEventListener('keydown', function (ev) {
-        if (ev.key === 'Enter') submit();
-      });
+      password.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') submit(); });
+      discover().catch(function () {}); // warm-up probe; result lands in NSLog
     })();
     </script></body></html>
     """
