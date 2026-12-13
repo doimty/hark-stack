@@ -307,19 +307,21 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         sheet.addAction(title: "保存", style: .strong) { [weak self, weak sheet] in
             guard let self else { return }
             let raw = field.text ?? ""
-            if raw.trimmingCharacters(in: .whitespaces).isEmpty {
-                try? self.store.setProxyUrl(nil)
-                sheet?.dismiss(animated: true)
-                self.loginChoices?.refreshProxyValue()
-                Toast.show("已恢复系统代理", isError: false, in: host.view)
-            } else if let valid = HarkAPI.validateProxyURL(raw) {
-                try? self.store.setProxyUrl(valid)
-                sheet?.dismiss(animated: true)
-                self.loginChoices?.refreshProxyValue()
-                Toast.show("代理已保存", isError: false, in: host.view)
-            } else {
-                Toast.show("代理地址无效，请检查格式", isError: true, in: host.view)
+            let reset = raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let value = HarkAPI.validateProxyURL(raw)
+            guard reset || value != nil else {
+                Toast.show("代理地址无效，请检查格式", isError: true, in: sheet?.view ?? host.view)
+                return
             }
+            do {
+                try self.store.setProxyUrl(value)
+            } catch {
+                Toast.show((error as? AccountStore.StoreError)?.message ?? "保存失败", isError: true, in: sheet?.view ?? host.view)
+                return
+            }
+            sheet?.dismiss(animated: true)
+            self.loginChoices?.refreshProxyValue()
+            Toast.show(reset ? "已恢复系统代理" : "代理已保存", isError: false, in: host.view)
         }
         host.present(sheet, animated: true)
     }

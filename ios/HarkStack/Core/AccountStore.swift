@@ -57,24 +57,32 @@ final class AccountStore {
     }
 
     private func load() {
-        if let raw = try? Data(contentsOf: fileURL) {
-            do {
-                data = try JSONDecoder().decode(DataFile.self, from: raw)
-                var seen = Set<String>()
-                for id in data.accounts.map(\.id) + data.deleting {
-                    guard UUID(uuidString: id)?.uuidString.lowercased() == id, seen.insert(id).inserted else {
-                        throw StoreError(message: "账号标识损坏，未覆盖原文件")
-                    }
-                }
-            } catch let e as StoreError {
-                loadError = e.message
-                data = DataFile()
-            } catch {
-                loadError = "本地数据损坏，未覆盖原文件"
-                data = DataFile()
-            }
+        defer { legacyAccounts = Self.loadLegacy(file: legacyURL) }
+
+        let raw: Data
+        do {
+            raw = try Data(contentsOf: fileURL)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return
+        } catch {
+            loadError = "无法读取本地数据，未覆盖原文件"
+            return
         }
-        legacyAccounts = Self.loadLegacy(file: legacyURL)
+
+        do {
+            let loaded = try JSONDecoder().decode(DataFile.self, from: raw)
+            var seen = Set<String>()
+            for id in loaded.accounts.map(\.id) + loaded.deleting {
+                guard UUID(uuidString: id)?.uuidString.lowercased() == id, seen.insert(id).inserted else {
+                    throw StoreError(message: "账号标识损坏，未覆盖原文件")
+                }
+            }
+            data = loaded
+        } catch let error as StoreError {
+            loadError = error.message
+        } catch {
+            loadError = "本地数据损坏，未覆盖原文件"
+        }
     }
 
     private static func loadLegacy(file: URL) -> [LegacyAccount] {
@@ -143,6 +151,10 @@ final class AccountStore {
 
     private func change(accountId: String? = nil, _ mutate: (inout DataFile) throws -> Void) throws {
         lock.lock()
+        if let loadError {
+            lock.unlock()
+            throw StoreError(message: loadError)
+        }
         var next = data
         do {
             try mutate(&next)

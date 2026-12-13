@@ -12,9 +12,13 @@ final class ChatService {
 
     private let lock = NSLock()
     private var busy: [String: BusyAction] = [:]
-    private var tasks: [String: Task<Void, Never>] = [:]
+    private var cancellations: [String: () -> Void] = [:]
     /// Streaming partial text per account (typing bubble content).
-    private(set) var streamingText: [String: String] = [:]
+    private var partials: [String: String] = [:]
+    var streamingText: [String: String] {
+        lock.lock(); defer { lock.unlock() }
+        return partials
+    }
 
     static let busyChangedNotification = Notification.Name("HarkBusyChanged")
 
@@ -31,11 +35,7 @@ final class ChatService {
         return busy.values.contains(.login)
     }
 
-    private func setBusy(_ accountId: String, _ action: BusyAction?) {
-        lock.lock()
-        if let action { busy[accountId] = action } else { busy.removeValue(forKey: accountId) }
-        if action == nil { streamingText.removeValue(forKey: accountId) }
-        lock.unlock()
+    private func notify(_ accountId: String) {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: Self.busyChangedNotification, object: self,
                                             userInfo: ["accountId": accountId])
@@ -44,42 +44,53 @@ final class ChatService {
 
     private func setStreaming(_ accountId: String, _ text: String) {
         lock.lock()
-        streamingText[accountId] = text
+        partials[accountId] = text
         lock.unlock()
-        DispatchQueue.main.async {
-            NotificationCenter.default.post(name: Self.busyChangedNotification, object: self,
-                                            userInfo: ["accountId": accountId])
-        }
+        notify(accountId)
     }
 
     func cancel(accountId: String) {
         lock.lock()
-        let task = tasks[accountId]
+        let cancelWork = cancellations[accountId]
         lock.unlock()
-        task?.cancel()
+        cancelWork?()
     }
 
-    private func run(accountId: String, action: BusyAction,
-                     _ work: @escaping () async throws -> String?) async throws -> String? {
-        if busyAction(accountId: accountId) != nil {
-            throw HarkError("请等待当前操作完成")
+    // Publish the busy state and the actual worker's cancellation together.
+    private func start<T>(_ id: String, _ action: BusyAction,
+                          _ work: @escaping () async throws -> T) throws -> Task<T, Error> {
+        lock.lock(); defer { lock.unlock() }
+        guard busy[id] == nil else { throw HarkError("请等待当前操作完成") }
+        let worker = Task<T, Error> {
+            try Task.checkCancellation()
+            return try await work()
         }
-        setBusy(accountId, action)
-        defer {
-            setBusy(accountId, nil)
-            lock.lock(); tasks.removeValue(forKey: accountId); lock.unlock()
-        }
-        // Wrap in a Task so cancel(accountId:) can interrupt poll sleeps.
-        let task = Task { try await work() }
-        lock.lock(); tasks[accountId] = Task { _ = try? await task.value }; lock.unlock()
+        busy[id] = action
+        cancellations[id] = { worker.cancel() }
+        return worker
+    }
+
+    private func finish(_ id: String) {
+        lock.lock()
+        busy[id] = nil
+        cancellations[id] = nil
+        partials[id] = nil
+        lock.unlock()
+        notify(id)
+    }
+
+    func run<T>(accountId: String, action: BusyAction,
+                _ work: @escaping () async throws -> T) async throws -> T {
+        try Task.checkCancellation()
+        let worker = try start(accountId, action, work)
+        defer { finish(accountId) }
+        notify(accountId)
         return try await withTaskCancellationHandler {
-            try await task.value
+            try await worker.value
         } onCancel: {
-            task.cancel()
+            worker.cancel()
         }
     }
-
-    // MARK: outcome application (commands.rs apply_send_outcome / decide)
 
     private func markUserServerId(_ messages: inout [ChatMessage], clientId: String,
                                   serverId: String?) {
@@ -176,7 +187,8 @@ final class ChatService {
     // MARK: operations
 
     @discardableResult
-    func send(accountId: String, text: String, files: [UploadAttachment]) async throws -> String? {
+    func send(accountId: String, text: String, files: [UploadAttachment],
+              onPending: @escaping @MainActor (String) -> Void) async throws -> String? {
         guard let account = store.account(id: accountId) else {
             throw HarkError("账号不存在或为只读记录")
         }
@@ -199,6 +211,7 @@ final class ChatService {
             try store.update(id: accountId) { a in
                 a.messages.append(.pendingUser(clientId: requestId, content: label, retryText: text))
             }
+            await onPending(requestId)
             let sink = HarkAPI.CookieSink()
             let outcome = await ChatProtocol.sendAndPollReply(
                 cookieHeader: session.header, timezone: TimeZone.current.identifier,
@@ -217,16 +230,22 @@ final class ChatService {
     }
 
     @discardableResult
+    static func retryPrompt(_ message: ChatMessage) throws -> String {
+        let text = message.retryText ?? MessageMerge.stripAttachmentLabels(message.content)
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              message.media.isEmpty, message.content == text else {
+            throw HarkError("原附件未保留，请重新选择附件后发送")
+        }
+        return text
+    }
+
     func retry(accountId: String, clientId: String) async throws -> String? {
         guard let account = store.account(id: accountId) else {
             throw HarkError("账号不存在或为只读记录")
         }
         if account.approval != nil { throw HarkError("请先处理授权请求") }
         let message = try MessageMerge.findRetryable(account.messages, clientId: clientId)
-        let text = message.retryText ?? MessageMerge.stripAttachmentLabels(message.content)
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            throw HarkError("附件消息无法重试，请重新发送")
-        }
+        let text = try Self.retryPrompt(message)
         return try await run(accountId: accountId, action: .send) { [self] in
             let session = try AuthService.loadSession(store: store, account: account)
             let sink = HarkAPI.CookieSink()
@@ -359,9 +378,8 @@ final class ChatService {
 
     @discardableResult
     func refreshQuota(accountId: String) async throws -> Account {
-        if busyAction(accountId: accountId) != nil { throw HarkError("请等待当前操作完成") }
-        setBusy(accountId, .refresh)
-        defer { setBusy(accountId, nil) }
-        return try await AuthService.refreshQuota(store: store, accountId: accountId)
+        return try await run(accountId: accountId, action: .refresh) { [self] in
+            try await AuthService.refreshQuota(store: store, accountId: accountId)
+        }
     }
 }

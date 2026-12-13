@@ -248,3 +248,120 @@ final class ProtocolParsingTests: XCTestCase {
         XCTAssertEqual(Format.minRemaining(quota), 58)
     }
 }
+
+final class ReliabilityTests: XCTestCase {
+    func testAccountStoreMissingFileAllowsFirstWrite() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AccountStore(directory: dir)
+        XCTAssertNil(store.loadError)
+        let proxy = "http://127.0.0.1:8080"
+        try store.setProxyUrl(proxy)
+        let reopened = AccountStore(directory: dir)
+        XCTAssertNil(reopened.loadError)
+        XCTAssertEqual(reopened.proxyUrl, proxy)
+    }
+
+    func testAccountStoreUnreadablePathRefusesWrite() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("hark-v1.json")
+        try fm.createDirectory(at: file, withIntermediateDirectories: true)
+        let marker = file.appendingPathComponent("marker")
+        let original = Data("keep".utf8)
+        try original.write(to: marker)
+        XCTAssertThrowsError(try Data(contentsOf: file))
+
+        let store = AccountStore(directory: dir)
+        let loadError = try XCTUnwrap(store.loadError)
+        XCTAssertThrowsError(try store.setProxyUrl("http://127.0.0.1:8080")) {
+            XCTAssertEqual(($0 as? AccountStore.StoreError)?.message, loadError)
+        }
+        XCTAssertNil(store.proxyUrl)
+        XCTAssertEqual(try Data(contentsOf: marker), original)
+        XCTAssertFalse(fm.fileExists(atPath: dir.appendingPathComponent("hark-v1.tmp").path))
+    }
+
+    func testAccountStoreCorruptFilesRefuseWritesAndPreserveOriginal() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("hark-v1.json")
+        let id = "abcdef00-0000-4000-8000-000000000001"
+        let account = Account(id: id, alias: "Test", email: "", subject: "fixture",
+                              expired: false, quota: nil, messages: [], threadUrl: nil, approval: nil)
+        for json in ["{", #"{"accounts":false}"#, #"{"deleting":["not-a-uuid"]}"#,
+                     #"{"accounts":[{"id":"\#(id)","alias":"Test","subject":"fixture"}],"deleting":["\#(id)"]}"#] {
+            let original = Data(json.utf8)
+            try original.write(to: file)
+            let store = AccountStore(directory: dir)
+            let loadError = try XCTUnwrap(store.loadError)
+            XCTAssertTrue(store.accounts.isEmpty)
+            XCTAssertTrue(store.pendingDeletions.isEmpty)
+            let writes: [() throws -> Void] = [
+                { try store.insert(account) },
+                { _ = try store.update(id: id) { _ in XCTFail("Mutation closure ran") } },
+                { try store.retire(id: id) },
+                { try store.forget(id: id) },
+                { try store.setProxyUrl(nil) },
+            ]
+            for write in writes {
+                XCTAssertThrowsError(try write()) {
+                    XCTAssertEqual(($0 as? AccountStore.StoreError)?.message, loadError)
+                }
+            }
+            XCTAssertEqual(try Data(contentsOf: file), original)
+            XCTAssertFalse(fm.fileExists(atPath: dir.appendingPathComponent("hark-v1.tmp").path))
+        }
+    }
+
+    func testRetryNeverDropsFiles() throws {
+        let plain = ChatMessage.pendingUser(clientId: "a", content: "hello", retryText: "hello")
+        XCTAssertEqual(try ChatService.retryPrompt(plain), "hello")
+        for text in ["", "hello"] {
+            var msg = ChatMessage.pendingUser(clientId: "b", content: text + "\n[附件：a.pdf]", retryText: text)
+            XCTAssertThrowsError(try ChatService.retryPrompt(msg))
+            msg.retryText = nil
+            XCTAssertThrowsError(try ChatService.retryPrompt(msg))
+        }
+    }
+
+    func testBoundedFileRead() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bytes = Data(repeating: 1, count: 262145)
+        try bytes.write(to: url)
+        XCTAssertThrowsError(try AttachmentReader.read(url, limit: bytes.count - 1))
+        XCTAssertEqual(try AttachmentReader.read(url, limit: bytes.count), bytes)
+        try Data().write(to: url)
+        XCTAssertThrowsError(try AttachmentReader.read(url, limit: 1))
+    }
+
+    func testExclusiveWorkerAndCancellation() async throws {
+        let service = ChatService()
+        let entered = expectation(description: "running")
+        let outer = Task {
+            try await service.run(accountId: "a", action: .send) {
+                entered.fulfill()
+                try await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+        defer { outer.cancel() }
+        await fulfillment(of: [entered], timeout: 2)
+        do {
+            try await service.run(accountId: "a", action: .refresh) { XCTFail("overlap") }
+            XCTFail("expected busy")
+        } catch is HarkError {}
+        let value = try await service.run(accountId: "b", action: .refresh) { 1 }
+        XCTAssertEqual(value, 1)
+        service.cancel(accountId: "a")
+        do {
+            try await outer.value
+            XCTFail("worker did not stop")
+        } catch is CancellationError {}
+        XCTAssertFalse(service.anyBusy)
+        try await service.run(accountId: "a", action: .refresh) {}
+    }
+}

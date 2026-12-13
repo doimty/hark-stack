@@ -27,6 +27,10 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private let subtitleLabel = UILabel()
     private let navAvatar = AvatarView()
 
+    private var importing = false {
+        didSet { attachButton.isEnabled = !importing; updateSendButton() }
+    }
+    private var submitting = false
     private var pendingFiles: [UploadAttachment] = []
     private var nearBottom = true
     private var unseenCount = 0
@@ -656,7 +660,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         sendButton.accessibilityLabel = "发送"
         let hasContent = !inputField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !pendingFiles.isEmpty
-        sendButton.isHidden = !hasContent
+        sendButton.isHidden = !hasContent || importing
     }
 
     private func sendTapped() {
@@ -669,6 +673,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             ChatService.shared.cancel(accountId: accountId)
             return
         }
+        guard !importing, !submitting else { return }
         let text = inputField.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty && pendingFiles.isEmpty { return }
         if account.approval != nil {
@@ -701,31 +706,49 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     private func performSend(text: String) {
         guard let accountId else { return }
+        guard !submitting, !importing else { return }
+        submitting = true
+        let original = inputField.text ?? ""
         let files = pendingFiles
-        inputField.text = ""
-        updateInputHeight()
-        pendingFiles = []
-        refreshAttachmentStrip()
-        updateSendButton()
-        Task {
+        inputField.isUserInteractionEnabled = false
+        attachButton.isEnabled = false
+        attachmentStrip.isUserInteractionEnabled = false
+        Task { @MainActor in
+            var pendingID: String?
+            @MainActor func unlockComposer() {
+                submitting = false
+                inputField.isUserInteractionEnabled = true
+                attachButton.isEnabled = !importing
+                attachmentStrip.isUserInteractionEnabled = true
+                updateSendButton()
+            }
             do {
                 let notice = try await ChatService.shared.send(
-                    accountId: accountId, text: text, files: files)
-                if let notice {
-                    DispatchQueue.main.async { Toast.show(notice, isError: false, in: self.view) }
+                    accountId: accountId, text: text, files: files
+                ) { [self] id in
+                    pendingID = id
+                    inputField.text = ""
+                    pendingFiles = []
+                    refreshAttachmentStrip()
+                    updateInputHeight()
+                    unlockComposer()
                 }
-            } catch let e as HarkError {
-                DispatchQueue.main.async {
-                    Toast.show(e.message, isError: true, in: self.view)
-                    // Restore draft on failure if composer is empty.
-                    if self.inputField.text.isEmpty { self.inputField.text = text }
-                    self.updateInputHeight()
-                    self.updateSendButton()
-                }
+                if let notice { Toast.show(notice, isError: false, in: view) }
             } catch {
-                DispatchQueue.main.async {
-                    Toast.show(String(describing: error), isError: true, in: self.view)
+                if let id = pendingID {
+                    // Never offer an uncertain send as a fresh draft.
+                    if store.account(id: accountId)?.messages.first(where: { $0.clientId == id })?.state == .failed,
+                       inputField.text.isEmpty, pendingFiles.isEmpty, !importing {
+                        inputField.text = original
+                        pendingFiles = files
+                        refreshAttachmentStrip()
+                        updateInputHeight()
+                        updateSendButton()
+                    }
+                } else {
+                    unlockComposer()
                 }
+                Toast.show(String(describing: error), isError: true, in: view)
             }
         }
     }
@@ -805,27 +828,47 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     func imagePickerController(_ picker: UIImagePickerController,
                                didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
         picker.dismiss(animated: true)
-        guard let image = info[.originalImage] as? UIImage,
-              let data = image.jpegData(compressionQuality: 0.85) else {
+        guard let image = info[.originalImage] as? UIImage else {
             Toast.show("无法读取附件", isError: true, in: view)
             return
         }
-        addFile(name: "photo-\(Int(Date().timeIntervalSince1970)).jpg",
-                mime: "image/jpeg", data: data)
+        importing = true
+        Task {
+            defer { importing = false }
+            let data = await Task.detached(priority: .userInitiated) {
+                image.jpegData(compressionQuality: 0.85)
+            }.value
+            guard let data else {
+                Toast.show("无法读取附件", isError: true, in: view)
+                return
+            }
+            addFile(name: "photo-\(Int(Date().timeIntervalSince1970)).jpg",
+                    mime: "image/jpeg", data: data)
+        }
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController,
                         didPickDocumentsAt urls: [URL]) {
-        for url in urls {
-            let accessed = url.startAccessingSecurityScopedResource()
-            defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-            guard let data = try? Data(contentsOf: url) else {
-                Toast.show("无法读取附件", isError: true, in: view)
-                continue
+        importing = true
+        Task {
+            defer { importing = false }
+            for url in urls {
+                let remaining = 20 * 1024 * 1024 - pendingFiles.reduce(0) { $0 + $1.data.count }
+                guard pendingFiles.count < 3, remaining > 0 else {
+                    Toast.show("最多 3 个附件，合计不超过 20 MB", isError: true, in: view)
+                    break
+                }
+                do {
+                    let data = try await Task.detached(priority: .userInitiated) {
+                        try AttachmentReader.read(url, limit: remaining)
+                    }.value
+                    let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                        ?? "application/octet-stream"
+                    addFile(name: url.lastPathComponent, mime: mime, data: data)
+                } catch {
+                    Toast.show((error as? HarkError)?.message ?? "无法读取附件", isError: true, in: view)
+                }
             }
-            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-                ?? "application/octet-stream"
-            addFile(name: url.lastPathComponent, mime: mime, data: data)
         }
     }
 
@@ -1224,5 +1267,24 @@ final class ApprovalCell: UITableViewCell {
         button.isEnabled = !busy
         button.alpha = busy ? 0.4 : 1
         return button
+    }
+}
+
+enum AttachmentReader {
+    static func read(_ url: URL, limit: Int) throws -> Data {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+        let invalid = HarkError("请选择非空文件，附件合计不超过 20 MB")
+        guard info.isRegularFile == true, (info.fileSize ?? 0) <= limit else { throw invalid }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var data = Data()
+        while let chunk = try handle.read(upToCount: min(256 * 1024, limit - data.count + 1)), !chunk.isEmpty {
+            guard data.count + chunk.count <= limit else { throw invalid }
+            data.append(chunk)
+        }
+        guard !data.isEmpty else { throw invalid }
+        return data
     }
 }
