@@ -30,6 +30,7 @@ targets:
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
         ENABLE_BITCODE: "NO"
+        ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: "YES"
   HarkStackTests:
     type: bundle.unit-test
     platform: iOS
