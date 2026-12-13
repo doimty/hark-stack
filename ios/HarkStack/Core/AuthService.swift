@@ -265,8 +265,28 @@ enum AuthService {
 
 /// Dual-write cookies to HTTPCookieStorage.shared + WKHTTPCookieStore;
 /// delete from both on logout (fluxdo lesson: the two stores sync unreliably).
+///
+/// MAIN THREAD ONLY for the WebKit half. Device crash 2026-12-14
+/// (iOS 15.1.1, EXC_BREAKPOINT): pull-to-refresh -> refreshQuota ->
+/// persistCookies on a cooperative background thread touched
+/// WKWebsiteDataStore.default() before WebKit was initialized, and
+/// InitializeWebKit2 WTFCrash'd. Both entry points hop to main; the
+/// store is also warmed up on main at launch (SceneDelegate) so the
+/// first touch is never on a background thread.
 enum CookieSync {
+    /// Initialize WebKit / the default data store on the main thread.
+    static func warmUp() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        #if canImport(WebKit)
+        _ = WKWebsiteDataStore.default()
+        #endif
+    }
+
     static func writeToSystemStores(rawCookieJSON: String) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { writeToSystemStores(rawCookieJSON: rawCookieJSON) }
+            return
+        }
         guard let data = rawCookieJSON.data(using: .utf8),
               let cookies = try? JSONDecoder().decode([CookieJar.Cookie].self, from: data)
         else { return }
@@ -280,6 +300,10 @@ enum CookieSync {
     }
 
     static func deleteFromSystemStores() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { deleteFromSystemStores() }
+            return
+        }
         for cookie in HTTPCookieStorage.shared.cookies ?? [] {
             let domain = CookieJar.normalizeDomain(cookie.domain)
             if domain == "hark.com" || domain.hasSuffix(".hark.com") {

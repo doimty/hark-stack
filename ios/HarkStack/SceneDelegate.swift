@@ -7,6 +7,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
         applyBarAppearance()
+        // First WebKit touch must be on main (background first-touch of
+        // the default data store crashes in InitializeWebKit2, iOS 15.1).
+        CookieSync.warmUp()
         let window = UIWindow(windowScene: windowScene)
         let store = AccountStore.shared
 
