@@ -3,13 +3,13 @@
 //! The vault packet is `{subject, data}` where `data` is a JSON array of
 //! cookie objects (`name`/`value`/`domain`/`path`/`secure`/`httpOnly`/
 //! optional `sameSite`/`expirationDate`), as produced at redeem time.
-//! Renewal merges raw `Set-Cookie` lines captured from later hark.com
+//! Renewal merges raw `Set-Cookie` lines captured from later app.hark.com
 //! responses into that array; `authorized_header` re-filters it at use time.
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Raw `Set-Cookie` lines captured from hark.com responses during one
+/// Raw `Set-Cookie` lines captured from app.hark.com responses during one
 /// protocol call. The caller merges them into the vault packet afterwards.
 pub type CookieSink = Arc<Mutex<Vec<String>>>;
 
@@ -92,7 +92,7 @@ pub fn authorized_header_at(raw: &str, now: f64) -> Result<String, String> {
   for item in &items {
     let Some(name) = item["name"].as_str() else { continue };
     let Some(value) = item["value"].as_str() else { continue };
-    let domain = item["domain"].as_str().unwrap_or("hark.com").trim_start_matches('.');
+    let domain = item["domain"].as_str().unwrap_or("app.hark.com").trim_start_matches('.');
     if !(domain == "hark.com" || domain.ends_with(".hark.com"))
       || !matches!(item["path"].as_str().unwrap_or("/"), "/" | "/api" | "/api/")
       || item["expirationDate"].as_f64().is_some_and(|t| t <= now)
@@ -235,7 +235,7 @@ pub fn parse_set_cookie(raw_line: &str, now_secs: i64) -> Option<ParsedSetCookie
     return None;
   }
 
-  let mut domain = "hark.com".to_string();
+  let mut domain = "app.hark.com".to_string();
   let mut path = "/".to_string();
   let mut secure = name.starts_with("__Secure-") || name.starts_with("__Host-");
   let mut http_only = false;
@@ -308,7 +308,7 @@ pub fn parse_set_cookie(raw_line: &str, now_secs: i64) -> Option<ParsedSetCookie
 
 fn stored_key(item: &Value) -> Option<(String, String, String)> {
   let name = item["name"].as_str()?;
-  let domain = normalize_domain(item["domain"].as_str().unwrap_or("hark.com"));
+  let domain = normalize_domain(item["domain"].as_str().unwrap_or("app.hark.com"));
   let path = item["path"].as_str().unwrap_or("/").to_string();
   Some((name.to_string(), domain, path))
 }
@@ -391,9 +391,9 @@ mod tests {
 
   fn stored() -> String {
     serde_json::json!([
-      {"name":"__Secure-better-auth.session_token","value":"old.sig","domain":".hark.com",
+      {"name":"__Secure-better-auth.session_token","value":"old.sig","domain":".app.hark.com",
        "path":"/","secure":true,"httpOnly":true,"sameSite":"lax","expirationDate":NOW+1000},
-      {"name":"other","value":"keep","domain":"hark.com","path":"/","secure":true,"httpOnly":false}
+      {"name":"other","value":"keep","domain":"app.hark.com","path":"/","secure":true,"httpOnly":false}
     ])
     .to_string()
   }
@@ -413,7 +413,7 @@ mod tests {
   fn renewal_replaces_value_and_expiry_by_name_domain_path() {
     let merged = merge_cookies(
       &stored(),
-      &["__Secure-better-auth.session_token=new.sig; Max-Age=2592000; Domain=hark.com; Path=/; HttpOnly; Secure; SameSite=Lax".into()],
+      &["__Secure-better-auth.session_token=new.sig; Max-Age=2592000; Domain=app.hark.com; Path=/; HttpOnly; Secure; SameSite=Lax".into()],
       NOW,
     )
     .expect("renewal changes the packet");
@@ -430,7 +430,7 @@ mod tests {
   #[test]
   fn identical_renewal_is_not_a_change() {
     // Same value/attrs as stored, Max-Age landing on the same expiry.
-    let line = "__Secure-better-auth.session_token=old.sig; Max-Age=1000; Domain=hark.com; Path=/; HttpOnly; Secure; SameSite=Lax";
+    let line = "__Secure-better-auth.session_token=old.sig; Max-Age=1000; Domain=app.hark.com; Path=/; HttpOnly; Secure; SameSite=Lax";
     assert!(merge_cookies(&stored(), &[line.into()], NOW).is_none());
     assert!(merge_cookies(&stored(), &[], NOW).is_none());
   }
@@ -439,7 +439,7 @@ mod tests {
   fn max_age_zero_and_past_expires_delete() {
     let merged = merge_cookies(
       &stored(),
-      &["__Secure-better-auth.session_token=; Max-Age=0; Domain=hark.com; Path=/".into()],
+      &["__Secure-better-auth.session_token=; Max-Age=0; Domain=app.hark.com; Path=/".into()],
       NOW,
     )
     .unwrap();
@@ -486,8 +486,8 @@ mod tests {
       &stored(),
       &[
         "evil=1; Domain=example.com; Path=/".into(),
-        "evil2=1; Domain=hark.com; Path=/admin".into(),
-        "bad name=1; Domain=hark.com; Path=/".into(),
+        "evil2=1; Domain=app.hark.com; Path=/admin".into(),
+        "bad name=1; Domain=app.hark.com; Path=/".into(),
       ],
       NOW,
     )
@@ -498,7 +498,7 @@ mod tests {
   fn same_name_different_path_is_a_distinct_cookie() {
     let merged = merge_cookies(
       &stored(),
-      &["other=api; Domain=hark.com; Path=/api".into()],
+      &["other=api; Domain=app.hark.com; Path=/api".into()],
       NOW,
     )
     .unwrap();
@@ -509,8 +509,8 @@ mod tests {
   #[test]
   fn expired_stored_entries_are_pruned_on_merge() {
     let raw = serde_json::json!([
-      {"name":"dead","value":"x","domain":".hark.com","path":"/","expirationDate":NOW-1},
-      {"name":"alive","value":"y","domain":".hark.com","path":"/","expirationDate":NOW+100}
+      {"name":"dead","value":"x","domain":".app.hark.com","path":"/","expirationDate":NOW-1},
+      {"name":"alive","value":"y","domain":".app.hark.com","path":"/","expirationDate":NOW+100}
     ])
     .to_string();
     let merged = merge_cookies(&raw, &[], NOW).unwrap();
@@ -522,10 +522,10 @@ mod tests {
   #[test]
   fn authorized_header_filters_expired_and_foreign() {
     let raw = serde_json::json!([
-      {"name":"expired","value":"x","domain":".hark.com","path":"/","expirationDate":NOW-1},
+      {"name":"expired","value":"x","domain":".app.hark.com","path":"/","expirationDate":NOW-1},
       {"name":"foreign","value":"x","domain":".example.com","path":"/"},
-      {"name":"oddpath","value":"x","domain":".hark.com","path":"/admin"},
-      {"name":"good","value":"y","domain":"hark.com","path":"/api","expirationDate":NOW+100}
+      {"name":"oddpath","value":"x","domain":".app.hark.com","path":"/admin"},
+      {"name":"good","value":"y","domain":"app.hark.com","path":"/api","expirationDate":NOW+100}
     ])
     .to_string();
     assert_eq!(authorized_header_at(&raw, NOW as f64).unwrap(), "good=y");

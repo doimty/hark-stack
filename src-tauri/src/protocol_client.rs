@@ -237,7 +237,7 @@ pub async fn fetch_media_response(
       None => builder.no_proxy().dns_resolver(std::sync::Arc::new(MediaDnsResolver)),
     };
     let client = builder.build().ok()?;
-    send_cookie &= url.origin().ascii_serialization() == "https://hark.com";
+    send_cookie &= url.origin().ascii_serialization() == "https://app.hark.com";
     let mut request = client.get(url.clone());
     if send_cookie {
       request = request.header(reqwest::header::COOKIE, cookie_header);

@@ -236,7 +236,7 @@ public class AccountSessionPlugin: Plugin {
         return
       }
       let scheme = args.callbackScheme.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard scheme == "hark-desktop", url.host?.lowercased() == "hark.com",
+      guard scheme == "hark-desktop", url.host?.lowercased() == "app.hark.com",
             url.port == nil, url.user == nil, url.password == nil else {
         invoke.reject(AccountSessionLanguage.text("无效的回调 Scheme", "Invalid callback scheme"))
         return
