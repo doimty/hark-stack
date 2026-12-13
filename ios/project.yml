@@ -17,6 +17,19 @@ targets:
     platform: iOS
     sources:
       - path: HarkStack
+    postCompileScripts:
+      - name: Embed Swift overlay libs missing from simulator runtime
+        script: |
+          for lib in libswiftWebKit.dylib libswiftAuthenticationServices.dylib; do
+            for dir in "$TOOLCHAIN_DIR/usr/lib/swift/$PLATFORM_NAME" "$TOOLCHAIN_DIR/usr/lib/swift/iphoneos" "$TOOLCHAIN_DIR/usr/lib/swift/iphonesimulator"; do
+              if [ -f "$dir/$lib" ]; then
+                mkdir -p "$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+                cp -f "$dir/$lib" "$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/$lib"
+                echo "embedded $lib from $dir"
+                break
+              fi
+            done
+          done
     dependencies:
       - sdk: WebKit.framework
       - sdk: AuthenticationServices.framework
