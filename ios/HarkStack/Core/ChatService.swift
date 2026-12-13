@@ -4,10 +4,14 @@ import Foundation
 /// with per-account busy state, streaming progress, and cancellation.
 final class ChatService {
     static let shared = ChatService()
-    private let store = AccountStore.shared
+    private let store: AccountStore
+
+    init(store: AccountStore = .shared) {
+        self.store = store
+    }
 
     enum BusyAction: String {
-        case send, approval, refresh, login, stop
+        case send, approval, refresh, login, stop, edit
     }
 
     private let lock = NSLock()
@@ -68,6 +72,21 @@ final class ChatService {
         busy[id] = action
         cancellations[id] = { worker.cancel() }
         return worker
+    }
+
+    /// Reserve the same account slot used by async workers. A separate
+    /// busy check followed by a store write can race with a new worker.
+    private func editAccount(_ id: String, _ work: () throws -> Void) throws {
+        lock.lock()
+        guard busy[id] == nil else {
+            lock.unlock()
+            throw HarkError("请等待当前操作完成")
+        }
+        busy[id] = .edit
+        lock.unlock()
+        defer { finish(id) }
+        notify(id)
+        return try work()
     }
 
     private func finish(_ id: String) {
@@ -324,22 +343,31 @@ final class ChatService {
 
     /// Local abandon only: no confirmed server abort endpoint exists.
     func abandonApproval(accountId: String) throws {
-        guard let account = store.account(id: accountId) else {
-            throw HarkError("账号不存在或为只读记录")
-        }
-        if account.approval == nil { throw HarkError("没有待确认的授权") }
-        try store.update(id: accountId) { a in
-            a.approval = nil
-            MessageMerge.transitionUserState(&a.messages, from: .sent, to: .unknown)
+        try editAccount(accountId) {
+            try store.update(id: accountId) { account in
+                guard account.approval != nil else { throw HarkError("没有待确认的授权") }
+                account.approval = nil
+                MessageMerge.transitionUserState(&account.messages, from: .sent, to: .unknown)
+            }
         }
     }
 
     func discardMessage(accountId: String, clientId: String) throws {
-        guard busyAction(accountId: accountId) == nil else {
-            throw HarkError("请等待当前操作完成")
+        try editAccount(accountId) {
+            try store.update(id: accountId) { account in
+                try MessageMerge.discardMessage(&account.messages, clientId: clientId)
+            }
         }
-        try store.update(id: accountId) { account in
-            try MessageMerge.discardMessage(&account.messages, clientId: clientId)
+    }
+
+    func clearChat(accountId: String) throws {
+        try editAccount(accountId) {
+            try store.update(id: accountId) { account in
+                account.messages = []
+                account.approval = nil
+                account.threadUrl = nil
+                account.unreadCount = 0
+            }
         }
     }
 

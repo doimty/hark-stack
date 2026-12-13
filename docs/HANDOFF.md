@@ -25,10 +25,11 @@
 | 提交 | 内容 | 云端结果 |
 |---|---|---|
 | `eb23c37` | 本地数据写保护、真实任务取消、同账号互斥、附件重试保护、草稿保留、限量读取 | 测试通过；IPA 构建通过；[run 49148842719](https://github.com/doimty/hark-stack/actions/runs/49148842719) |
+| `f1bad21` | 刷新反馈、存储锁内删除、双向搜索、消息快照、滚动保护及本文件 | 30 项 XCTest / 0 失败；IPA 构建通过；[run 49152684838](https://github.com/doimty/hark-stack/actions/runs/49152684838) |
 
-### 本地已完成、尚未提交
+### 已提交的第二批改动
 
-对比基线 `eb23c37`：6 个文件，+182 / −45。
+以下 6 个代码/测试文件已随 `f1bad21` 提交并推送（对比 `eb23c37`：+182 / −45；另含本交接文件）。
 
 | 改动 | 文件 | 意图 |
 |---|---|---|
@@ -43,13 +44,13 @@
 | 发送定位 | 同上 | 主动发送后退出搜索并定位到新消息 |
 | 无障碍 | 同上 | 「回到底部」朗读未读数 |
 
-本地静态检查：`git diff --check` 已通过；没有 Swift 编译器和 XCTest，**没有执行**编译与单元测试。新增测试也**没有执行**。
+本地静态检查：`git diff --check` 已通过；本机无 Swift/Xcode，因此本地没有执行编译与 XCTest。云端已实际执行该提交的全部 30 项 XCTest 并通过；测试目标部署版本为 17.0，设备 IPA 目标为 15.0，模拟器逻辑测试不能替代 iOS 15.1.1 真机验证。
 
 ### 未验证
 
-- 新增测试 `testAccountStoreMissingFileAllowsFirstWrite`、`testAccountStoreUnreadablePathRefusesWrite`、`testAccountStoreCorruptFilesRefuseWritesAndPreserveOriginal`、`testRetryNeverDropsFiles`、`testBoundedFileRead`、`testExclusiveWorkerAndCancellation`、`testDiscardPreservesLatestReplyAndRollsBackRejectedChange`、`testQuotaRefreshFeedback`、`testFinderCyclesOnlyAcrossMatchingMessages`、`testFinderPreviousWrapsAndHandlesShrinkingResults`：本地**没有执行**，云端待跑。
-- iOS 15.1.1 真机：登录、键程、滚动、搜索定位、附件、停止发送：**没有执行**。
-- IPA 只验证过 `eb23c37`，不代表本地改动可发布。
+- iOS 15.1.1 真机：登录、键盘、滚动、搜索定位、附件、停止发送：**没有执行**。
+- `f1bad21` 的 [未签名 IPA 产物](https://github.com/doimty/hark-stack/actions/runs/49152684838/artifacts/16693130121) 已生成，构建通过不等于真机可发布。
+- 本文后续步骤的新修改，不能沿用 `f1bad21` 的通过结论。
 
 ## 步骤记录
 
@@ -61,9 +62,53 @@
 - 未验证：本文件尚未提交、推送。
 - 下一步：和本地改动一起提交并推送，云测跑完后在本节之后追加结果条目。
 
+### 2026-12-14 03:21–03:27 · 第二批提交与云端验收
+
+- 意图：上传第二批代码及交接记录，核验与提交一一对应的产物。
+- 提交：`f1bad219dd4ff1e423f055ad8877d5240a5a802d` 已推送 `hark/feat/ios-reliability`；工作树在后续开发前干净。
+- 已通过：run `49152684838` 的 `UIKit unit tests` 与 `iOS (Unsigned IPA, iOS 15+)` 均为 `success`；测试 job `151202952509` 日志为 `Executed 30 tests, with 0 failures`。
+- 已通过：设备 IPA 构建、部署下限检查及产物上传；artifact `16693130121` / `hark-unsigned-ios15`。
+- 没有执行：iOS 15.1.1 真机回归、安装、合并默认分支。
+- 下一步：修补本地修改与异步任务之间的互斥边界，增加隔离存储测试；逐步记录后提交。
+
+### 2026-12-14 03:27 · 本地修改互斥（实施前约定）
+
+- 假设：发送/同步/审批均通过 `ChatService.run` 获取账号忙碌槽；本地删除、放弃审批、清空也必须占用同一槽，不能只先检查一次。
+- 目标：忙碌时这三种修改不写磁盘；空闲时可完成；异常后释放槽；不同账号不互相阻塞。
+- 最小改动：`ChatService` 添加同步本地修改包装及可注入的测试存储；聊天清空入口不再吞保存错误。
+- 验证方法：临时目录中真实存储 + XCTest；`git diff --check`；云端测试与 iOS 15 IPA。测试不接 Hark 服务、不用真实凭据。
+- 失败信号：忙碌时磁盘改变、抛错后槽未释放、现有异步互斥测试失败、清空失败静默关闭弹窗。
+- 没有执行：本步骤代码/测试/编译尚未完成。实施完成后在下方追加结果。
+
+### 2026-12-14 03:33 · 本地修改互斥（代码与测试完成）
+
+- 改动文件：`ios/HarkStack/Core/ChatService.swift`、`ios/HarkStack/UI/InfoViewController.swift`、`ios/HarkStackTests/HarkStackTests.swift` 及本文件。
+- 实现：`editAccount` 在服务锁内占用 `.edit` 槽，随后解锁再落盘，`defer` 在成功/失败时统一释放；删除、放弃审批及清空复用此入口。清空同时重置未读数但保留备注、置顶、静音等账号数据；保存失败时弹窗保留并显示错误。
+- 测试：新增 4 项 XCTest，覆盖 3 类忙碌任务下拒写、修改先占槽时拒绝新任务且不阻塞其他账号、非法修改回滚/释放槽、真实写入失败保持内存及文件不变并允许恢复后再次操作。仅使用临时目录和假账号。
+- 已通过：`git diff --check`、静态调用路径断言（三类本地修改均进入 `editAccount`，清空不再使用 `try?`）。这两项不是 Swift 编译或 XCTest 的替代。
+- 没有执行：本机无 Swift/Xcode，34 项 XCTest 与设备 IPA 待新提交云测；真机 UI/键盘测试未做。
+- 对应提交：包含本条记录的代码提交（实际 SHA 与云端链接在下一条回填）。
+- 下一步：推送当前功能分支，核对云端两个 job；失败先记错误再修复，不沿用旧提交的成功状态。
+
 ## 下一步
 
-1. 提交本地 6 个文件与本文件，推送 `feat/ios-reliability`。
-2. 等 UIKit 单元测试和 iOS 15 IPA 构建，把结果追加到步骤记录。
-3. 云测通过后，在 iOS 15.1.1 真机验证：冷启动、下拉刷新、发送/停止、附件、搜索定位、阅读历史时刷新。
-4. 真机问题修完后，再评估合并到 `main`。
+1. 本步代码与交接记录同批提交、推送 `feat/ios-reliability`。
+2. 核对新提交的云端测试、部署目标检查与 IPA，追加结果，不覆盖上一条历史。
+3. iOS 15.1.1 真机回归清单见下；尚未安装或操作设备。
+4. 真机验收通过后再评估合并；不直接推 `main`。
+
+## 真机验收清单（没有执行）
+
+| 场景 | 通过标准 |
+|---|---|
+| 冷启动与下拉刷新 | 无 WebKit 主线程崩溃；全成功静默；部分/全部失败显示真实反馈 |
+| 发送与停止 | 只入列一次；停止后释放忙碌；未知消息先同步，不作为新草稿盲发 |
+| 阅读历史、搜索 | 同步/键盘不抢走位置；前后查找可回绕；主动发送定位新消息 |
+| 附件 | 最多 3 个且总量 ≤20 MiB；拒绝空文件、超限及附件缺失的纯文本重试 |
+| 本地修改 | 发送/同步/审批期间不能删除、放弃或清空；存储失败保留数据并提示 |
+
+## 回退边界
+
+- 最后云测通过的代码为 `f1bad21`，但它仍有上文记录的互斥风险，且未真机验收。
+- 回退代码时在新 `feat/**` 分支使用逐条 `git revert` 并重新跑云测；不使用 `reset --hard` 或强推，不删除用户数据。
+- 设备安装/降级尚未授权或执行；不要为验证覆盖真实沙盒、清空真实账号或执行真实服务端发送。

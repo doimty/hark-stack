@@ -250,6 +250,140 @@ final class ProtocolParsingTests: XCTestCase {
 }
 
 final class ReliabilityTests: XCTestCase {
+    private func localEditFixture() throws -> (URL, AccountStore, Account, ChatService) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = AccountStore(directory: dir)
+        let pending = ChatMessage.pendingUser(clientId: "pending", content: "one", retryText: "one")
+        var sent = ChatMessage.pendingUser(clientId: "sent", content: "two", retryText: "two")
+        sent.state = .sent
+        var account = Account(id: UUID().uuidString.lowercased(), alias: "Test", email: "", subject: "fixture",
+                              expired: false, quota: nil, messages: [pending, sent],
+                              threadUrl: "https://app.hark.com/chat/fixture",
+                              approval: ApprovalRequest(provider: "hark", approvalId: "approval", summary: "Test"))
+        account.unreadCount = 2
+        account.pinned = true
+        account.muted = true
+        try store.insert(account)
+        return (dir, store, account, ChatService(store: store))
+    }
+
+    func testLocalEditsRejectActiveWorkersWithoutChangingStorage() async throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("hark-v1.json")
+        let original = try Data(contentsOf: file)
+        for action in [ChatService.BusyAction.send, .approval, .refresh] {
+            let entered = expectation(description: "worker \(action.rawValue)")
+            let worker = Task {
+                try await service.run(accountId: account.id, action: action) {
+                    entered.fulfill()
+                    try await Task.sleep(nanoseconds: 30_000_000_000)
+                }
+            }
+            defer { worker.cancel() }
+            await fulfillment(of: [entered], timeout: 2)
+            let edits: [() throws -> Void] = [
+                { try service.discardMessage(accountId: account.id, clientId: "pending") },
+                { try service.abandonApproval(accountId: account.id) },
+                { try service.clearChat(accountId: account.id) },
+            ]
+            for edit in edits {
+                XCTAssertThrowsError(try edit()) {
+                    XCTAssertEqual(($0 as? HarkError)?.message, "请等待当前操作完成")
+                }
+                XCTAssertEqual(try Data(contentsOf: file), original)
+                XCTAssertEqual(store.account(id: account.id), account)
+                XCTAssertEqual(service.busyAction(accountId: account.id), action)
+            }
+            service.cancel(accountId: account.id)
+            do {
+                try await worker.value
+                XCTFail("worker did not stop")
+            } catch is CancellationError {}
+            XCTAssertFalse(service.anyBusy)
+        }
+    }
+
+    func testLocalEditBlocksNewWorkerButNotOtherAccounts() async throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let held = expectation(description: "store locked")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let holder = Task.detached {
+            try store.update(id: account.id) { _ in
+                held.fulfill()
+                _ = release.wait(timeout: .now() + 10)
+            }
+        }
+        await fulfillment(of: [held], timeout: 2)
+        let editing = Task.detached { try service.clearChat(accountId: account.id) }
+        let deadline = Date().addingTimeInterval(2)
+        while service.busyAction(accountId: account.id) == nil && Date() < deadline {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(service.busyAction(accountId: account.id), .edit)
+        do {
+            try await service.run(accountId: account.id, action: .send) { XCTFail("overlap") }
+            XCTFail("expected busy")
+        } catch is HarkError {}
+        let value = try await service.run(accountId: "other", action: .refresh) { 1 }
+        XCTAssertEqual(value, 1)
+        release.signal()
+        _ = try await holder.value
+        try await editing.value
+        XCTAssertFalse(service.anyBusy)
+        XCTAssertTrue(store.account(id: account.id)?.messages.isEmpty == true)
+    }
+
+    func testLocalEditsPreserveMetadataAndReleaseSlotAfterRejectedMutation() throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("hark-v1.json")
+        try service.discardMessage(accountId: account.id, clientId: "pending")
+        XCTAssertEqual(store.account(id: account.id)?.messages.map(\.clientId), ["sent"])
+        XCTAssertFalse(service.anyBusy)
+        let before = try Data(contentsOf: file)
+        XCTAssertThrowsError(try service.discardMessage(accountId: account.id, clientId: "sent"))
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        XCTAssertFalse(service.anyBusy)
+        try service.abandonApproval(accountId: account.id)
+        XCTAssertNil(store.account(id: account.id)?.approval)
+        XCTAssertEqual(store.account(id: account.id)?.messages.first?.state, .unknown)
+        XCTAssertThrowsError(try service.abandonApproval(accountId: account.id))
+        XCTAssertFalse(service.anyBusy)
+        try service.clearChat(accountId: account.id)
+        var expected = account
+        expected.messages = []
+        expected.approval = nil
+        expected.threadUrl = nil
+        expected.unreadCount = 0
+        XCTAssertEqual(store.account(id: account.id), expected)
+        XCTAssertEqual(AccountStore(directory: dir).account(id: account.id), expected)
+        XCTAssertFalse(service.anyBusy)
+    }
+
+    func testLocalEditWriteFailurePreservesMemoryAndReleasesSlot() throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // A non-empty directory at the temp-file path deterministically prevents saving.
+        let blocked = dir.appendingPathComponent("hark-v1.tmp")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: blocked.appendingPathComponent("marker"))
+        let file = dir.appendingPathComponent("hark-v1.json")
+        let before = try Data(contentsOf: file)
+        XCTAssertThrowsError(try service.clearChat(accountId: account.id)) {
+            XCTAssertNotNil($0 as? AccountStore.StoreError)
+        }
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        XCTAssertEqual(store.account(id: account.id), account)
+        XCTAssertFalse(service.anyBusy)
+        try FileManager.default.removeItem(at: blocked)
+        try service.clearChat(accountId: account.id)
+        XCTAssertTrue(store.account(id: account.id)?.messages.isEmpty == true)
+        XCTAssertFalse(service.anyBusy)
+    }
+
     func testDiscardPreservesLatestReplyAndRollsBackRejectedChange() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -304,12 +304,14 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
             body.numberOfLines = 0
             sheet.setContent(body)
             sheet.addAction(title: "确认清空", style: .dangerStrong) { [weak self, weak sheet] in
-                try? self?.store.update(id: accountId) { a in
-                    a.messages = []
-                    a.approval = nil
-                    a.threadUrl = nil
+                guard let self else { return }
+                do {
+                    try ChatService.shared.clearChat(accountId: accountId)
+                    sheet?.dismiss(animated: true)
+                } catch {
+                    let message = (error as? HarkError)?.message ?? String(describing: error)
+                    Toast.show(message, isError: true, in: sheet?.view ?? self.view)
                 }
-                sheet?.dismiss(animated: true)
             }
             present(sheet, animated: true)
         case "移除账号":
