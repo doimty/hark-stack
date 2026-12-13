@@ -1,5 +1,5 @@
 import UIKit
-import WebKit
+@_weakLinked import WebKit
 
 /// Unified login channel (fluxdo-derived design, original code):
 /// one WKWebView on https://app.hark.com/login for email + Google + Apple.

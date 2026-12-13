@@ -1,6 +1,6 @@
 import Foundation
 #if canImport(WebKit)
-import WebKit
+@_weakLinked import WebKit
 #endif
 
 /// Port of auth.rs + OAuth start/redeem from protocol_hark.rs, with the

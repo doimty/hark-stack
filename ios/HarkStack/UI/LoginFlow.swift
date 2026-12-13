@@ -1,5 +1,5 @@
 import UIKit
-import AuthenticationServices
+@_weakLinked import AuthenticationServices
 
 /// Login presentation: unified WKWebView channel primary (email/Google/Apple
 /// all inside hark.com/login), native social-start + ASWebAuthenticationSession
