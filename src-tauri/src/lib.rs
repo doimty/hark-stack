@@ -1,5 +1,6 @@
 //! Hark iOS. All privileged work is in the app, never in a remote web page.
 mod protocol_client;
+mod session_cookies;
 mod protocol_hark;
 mod storage;
 mod jobs;
@@ -29,6 +30,10 @@ pub fn run() {
             commands::trigger_quota_sync,
             commands::send_direct_message,
             commands::resolve_direct_approval,
+            commands::abandon_direct_approval,
+            commands::retry_direct_message,
+            commands::discard_direct_message,
+            commands::sync_direct_chat,
             commands::cancel_direct_message,
             commands::clear_direct_chat,
             commands::open_external_url,

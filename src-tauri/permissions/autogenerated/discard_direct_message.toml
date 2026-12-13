@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-discard-direct-message"
+description = "Enables the discard_direct_message command without any pre-configured scope."
+commands.allow = ["discard_direct_message"]
+
+[[permission]]
+identifier = "deny-discard-direct-message"
+description = "Denies the discard_direct_message command without any pre-configured scope."
+commands.deny = ["discard_direct_message"]

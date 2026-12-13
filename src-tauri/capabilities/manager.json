@@ -20,6 +20,10 @@
     "allow-resolve-direct-approval",
     "allow-cancel-direct-message",
     "allow-clear-direct-chat",
-    "allow-open-external-url"
+    "allow-open-external-url",
+    "allow-abandon-direct-approval",
+    "allow-retry-direct-message",
+    "allow-discard-direct-message",
+    "allow-sync-direct-chat"
   ]
 }

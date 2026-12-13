@@ -2,7 +2,10 @@ use crate::protocol_client::{
   build_protocol_http_client, fetch_media_as_data_url, DirectUploadAttachment, ProtocolOutcome,
   ProtocolReply,
 };
-use crate::storage::{DirectApprovalOption, DirectApprovalRequest, MediaAttachment, QuotaDetail};
+use crate::session_cookies::{capture_cookies, parse_set_cookie, CookieSink};
+use crate::storage::{
+  DirectApprovalOption, DirectApprovalRequest, MediaAttachment, QuotaDetail, ServerChatMessage,
+};
 use base64::Engine as _;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -289,6 +292,7 @@ fn parse_hark_billing_summary(node: &Value) -> Option<(Option<String>, Option<u8
 
 pub async fn fetch_account_status(
   cookie_header: &str,
+  sink: &Option<CookieSink>,
 ) -> ProtocolOutcome<HarkAccountStatus> {
   if cookie_header.trim().is_empty() {
     return ProtocolOutcome::NeedsAuth("缺少 Hark 登录 Cookie".to_string());
@@ -305,6 +309,7 @@ pub async fn fetch_account_status(
     Ok(r) => r,
     Err(e) => return ProtocolOutcome::Unavailable(format!("请求 Hark 会话失败: {e}")),
   };
+  capture_cookies(&sess_resp, sink);
   if sess_resp.status().as_u16() == 401 || sess_resp.status().as_u16() == 403 {
     return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string());
   }
@@ -345,6 +350,7 @@ pub async fn fetch_account_status(
     .send()
     .await
   {
+    capture_cookies(&bill_resp, sink);
     let code = bill_resp.status().as_u16();
     if code == 401 || code == 403 {
       return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string());
@@ -367,6 +373,7 @@ pub async fn fetch_account_status(
       .send()
       .await
     {
+      capture_cookies(&prof_resp, sink);
       if prof_resp.status().is_success() {
         if let Ok(prof_val) = prof_resp.json::<Value>().await {
           email = prof_val
@@ -780,16 +787,13 @@ fn apply_hark_frame_with_ctx(
   apply_hark_frame_val_with_ctx(&parsed, cid, ignored_request_ids, messages);
 }
 
-fn upsert_hark_msg_with_ctx(
+fn parse_hark_msg(
   fallback_id: Option<&str>,
   m: &Value,
   cid: &str,
   ignored_request_ids: &HashSet<String>,
-  messages: &mut HashMap<String, HarkMsgState>,
-) {
-  let Some(id) = m.get("id").and_then(|v| v.as_str()).or(fallback_id) else {
-    return;
-  };
+) -> Option<HarkMsgState> {
+  let id = m.get("id").and_then(|v| v.as_str()).or(fallback_id)?;
   let role = m.get("role").and_then(|v| v.as_str()).unwrap_or("").to_string();
   let content = m
     .get("content")
@@ -812,20 +816,29 @@ fn upsert_hark_msg_with_ctx(
     .cloned()
     .unwrap_or_default();
   let pending_approval = extract_hark_pending_approval(m, cid, ignored_request_ids);
-  messages.insert(
-    id.to_string(),
-    HarkMsgState {
-      id: id.to_string(),
-      role,
-      content,
-      is_streaming,
-      job_status,
-      error,
-      artifacts,
-      attachments,
-      pending_approval,
-    },
-  );
+  Some(HarkMsgState {
+    id: id.to_string(),
+    role,
+    content,
+    is_streaming,
+    job_status,
+    error,
+    artifacts,
+    attachments,
+    pending_approval,
+  })
+}
+
+fn upsert_hark_msg_with_ctx(
+  fallback_id: Option<&str>,
+  m: &Value,
+  cid: &str,
+  ignored_request_ids: &HashSet<String>,
+  messages: &mut HashMap<String, HarkMsgState>,
+) {
+  if let Some(state) = parse_hark_msg(fallback_id, m, cid, ignored_request_ids) {
+    messages.insert(state.id.clone(), state);
+  }
 }
 
 fn classify_media_kind(mime: Option<&str>, name_or_url: &str) -> &'static str {
@@ -863,6 +876,7 @@ async fn presign_hark_image_keys(
   client: &reqwest::Client,
   cookie_header: &str,
   keys: &[String],
+  sink: &Option<CookieSink>,
 ) -> HashMap<String, String> {
   let mut unique_keys = Vec::new();
   let mut seen = HashSet::new();
@@ -884,6 +898,7 @@ async fn presign_hark_image_keys(
     .await
   {
     Ok(resp) if resp.status().is_success() => {
+      capture_cookies(&resp, sink);
       if let Ok(val) = resp.json::<Value>().await {
         if let Some(urls) = val.get("urls").and_then(|v| v.as_object()) {
           for (k, v) in urls {
@@ -896,6 +911,7 @@ async fn presign_hark_image_keys(
       }
     }
     Ok(resp) => {
+      capture_cookies(&resp, sink);
       eprintln!("[hark-media] POST /images/presign HTTP {}", resp.status().as_u16());
     }
     Err(err) => {
@@ -909,6 +925,7 @@ async fn resolve_hark_media_items(
   client: &reqwest::Client,
   cookie_header: &str,
   items: &[Value],
+  sink: &Option<CookieSink>,
 ) -> Vec<MediaAttachment> {
   if items.is_empty() {
     return Vec::new();
@@ -922,7 +939,7 @@ async fn resolve_hark_media_items(
       }
     }
   }
-  let presigned = presign_hark_image_keys(client, cookie_header, &presign_keys).await;
+  let presigned = presign_hark_image_keys(client, cookie_header, &presign_keys, sink).await;
 
   let mut media = Vec::new();
   let mut seen_dedup = HashSet::new();
@@ -1065,6 +1082,7 @@ async fn fetch_main_hark_conversation(
   client: &reqwest::Client,
   cookie_header: &str,
   tz: &str,
+  sink: &Option<CookieSink>,
 ) -> ProtocolOutcome<String> {
   let main_resp = match client
     .get(format!("{HARK_API_BASE}/conversations/main"))
@@ -1076,6 +1094,7 @@ async fn fetch_main_hark_conversation(
     Ok(r) => r,
     Err(e) => return ProtocolOutcome::Unavailable(format!("Hark 获取主会话失败: {e}")),
   };
+  capture_cookies(&main_resp, sink);
   if main_resp.status().as_u16() == 401 || main_resp.status().as_u16() == 403 {
     return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string());
   }
@@ -1105,6 +1124,7 @@ async fn upload_hark_attachments(
   cookie_header: &str,
   cid: &str,
   attachments: &[DirectUploadAttachment],
+  sink: &Option<CookieSink>,
 ) -> Result<Vec<Value>, String> {
   let mut out = Vec::with_capacity(attachments.len());
   for att in attachments {
@@ -1128,6 +1148,7 @@ async fn upload_hark_attachments(
       .send()
       .await
       .map_err(|e| format!("Hark 申请上传签名失败: {e}"))?;
+    capture_cookies(&presign_resp, sink);
     let p_status = presign_resp.status().as_u16();
     if p_status == 401 || p_status == 403 {
       return Err("NEEDS_AUTH:Hark 登录已过期".to_string());
@@ -1191,8 +1212,13 @@ async fn upload_hark_attachments(
       .send()
       .await
       .map_err(|e| format!("Hark 上传确认失败: {e}"))?;
+    capture_cookies(&fin_resp, sink);
+    let fin_status = fin_resp.status().as_u16();
+    if fin_status == 401 || fin_status == 403 {
+      return Err("NEEDS_AUTH:Hark 登录已过期".to_string());
+    }
     if !fin_resp.status().is_success() {
-      return Err(format!("Hark 上传确认返回 HTTP {}", fin_resp.status().as_u16()));
+      return Err(format!("Hark 上传确认返回 HTTP {fin_status}"));
     }
     let fj = fin_resp.json::<Value>().await.unwrap_or(Value::Null);
     out.push(serde_json::json!({
@@ -1208,6 +1234,81 @@ async fn upload_hark_attachments(
   Ok(out)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PollClass {
+  Healthy,
+  NeedsAuth,
+  RateLimited(Option<u64>),
+  Transient,
+  ClientError,
+}
+
+fn parse_retry_after_secs(raw: Option<&str>, now_secs: i64) -> Option<u64> {
+  let raw = raw?.trim();
+  if let Ok(secs) = raw.parse::<u64>() {
+    return Some(secs);
+  }
+  let at = crate::session_cookies::parse_http_date_secs(raw)?;
+  Some((at - now_secs).max(0) as u64)
+}
+
+fn classify_poll_status(status: u16, retry_after: Option<&str>, now_secs: i64) -> PollClass {
+  match status {
+    200..=299 => PollClass::Healthy,
+    401 | 403 => PollClass::NeedsAuth,
+    429 => PollClass::RateLimited(parse_retry_after_secs(retry_after, now_secs)),
+    500..=599 => PollClass::Transient,
+    _ => PollClass::ClientError,
+  }
+}
+
+/// Exponential backoff for transient poll failures: 1s base doubling to an
+/// 8s cap, plus caller-supplied jitter (total still capped at 8s).
+fn poll_backoff(attempt: u32, jitter_ms: u64) -> Duration {
+  let base_ms = 1000u64 << attempt.min(3);
+  Duration::from_millis((base_ms + jitter_ms).min(8000))
+}
+
+/// 429 delay: honour Retry-After up to 30s (floored so a `Retry-After: 0`
+/// cannot busy-loop), otherwise the transient backoff.
+fn rate_limit_delay(retry_after: Option<u64>, attempt: u32, jitter_ms: u64) -> Duration {
+  match retry_after {
+    Some(secs) => Duration::from_secs(secs.min(30)).max(Duration::from_millis(500)),
+    None => poll_backoff(attempt, jitter_ms),
+  }
+}
+
+fn poll_jitter_ms() -> u64 {
+  use rand::Rng as _;
+  rand::thread_rng().gen_range(0..=250)
+}
+
+/// The user message that appeared during this turn, if it can be identified
+/// unambiguously: the only new user message, or the only new one whose
+/// content matches the prompt.
+fn find_user_server_id(
+  messages: &HashMap<String, HarkMsgState>,
+  before_ids: &HashSet<String>,
+  prompt: Option<&str>,
+) -> Option<String> {
+  let candidates: Vec<&HarkMsgState> = messages
+    .values()
+    .filter(|m| m.role.eq_ignore_ascii_case("user") && !before_ids.contains(&m.id))
+    .collect();
+  if candidates.len() == 1 {
+    return Some(candidates[0].id.clone());
+  }
+  let prompt = prompt?;
+  let mut matching = candidates
+    .iter()
+    .filter(|m| m.content.trim() == prompt.trim());
+  let first = matching.next()?;
+  if matching.next().is_some() {
+    return None;
+  }
+  Some(first.id.clone())
+}
+
 async fn poll_hark_reply(
   client: &reqwest::Client,
   cookie_header: &str,
@@ -1218,12 +1319,16 @@ async fn poll_hark_reply(
   ignored_request_ids: &HashSet<String>,
   pre_texts: Option<HashMap<String, String>>,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+  sink: &Option<CookieSink>,
+  prompt: Option<&str>,
 ) -> ProtocolOutcome<ProtocolReply> {
   let mut last_emitted = String::new();
   let mut saw_change = pre_texts.is_none();
   let started_at = Instant::now();
   let hard_deadline = started_at + Duration::from_secs(240);
   let mut idle_deadline = started_at + Duration::from_secs(90);
+  let mut transient_attempt: u32 = 0;
+  let mut consecutive_client_errors: u32 = 0;
 
   while Instant::now() < idle_deadline && Instant::now() < hard_deadline {
     let query: Vec<(&str, String)> = vec![
@@ -1235,25 +1340,68 @@ async fn poll_hark_reply(
       ("first", "1".to_string()),
     ];
 
-    if let Ok(poll_resp) = client
+    let mut sleep_for: Option<Duration> = None;
+    match client
       .get(format!("{HARK_API_BASE}/sync/poll"))
       .query(&query)
       .headers(hark_headers(cookie_header))
       .send()
       .await
     {
-      if poll_resp.status().is_success() {
-        if let Ok(poll_json) = poll_resp.json::<Value>().await {
-          if let Some(frames) = poll_json.get("frames").and_then(|v| v.as_array()) {
-            for fr in frames {
-              if let Some(raw_str) = fr.as_str() {
-                apply_hark_frame_with_ctx(raw_str, cid, ignored_request_ids, &mut messages);
-              } else if fr.is_object() {
-                apply_hark_frame_val_with_ctx(fr, cid, ignored_request_ids, &mut messages);
+      Ok(poll_resp) => {
+        capture_cookies(&poll_resp, sink);
+        let status = poll_resp.status().as_u16();
+        let retry_after = poll_resp
+          .headers()
+          .get(reqwest::header::RETRY_AFTER)
+          .and_then(|v| v.to_str().ok())
+          .map(ToString::to_string);
+        let now_secs = SystemTime::now()
+          .duration_since(UNIX_EPOCH)
+          .map(|d| d.as_secs() as i64)
+          .unwrap_or(0);
+        match classify_poll_status(status, retry_after.as_deref(), now_secs) {
+          PollClass::NeedsAuth => {
+            return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string());
+          }
+          PollClass::Healthy => {
+            transient_attempt = 0;
+            consecutive_client_errors = 0;
+            if let Ok(poll_json) = poll_resp.json::<Value>().await {
+              if let Some(frames) = poll_json.get("frames").and_then(|v| v.as_array()) {
+                for fr in frames {
+                  if let Some(raw_str) = fr.as_str() {
+                    apply_hark_frame_with_ctx(raw_str, cid, ignored_request_ids, &mut messages);
+                  } else if fr.is_object() {
+                    apply_hark_frame_val_with_ctx(fr, cid, ignored_request_ids, &mut messages);
+                  }
+                }
               }
             }
           }
+          PollClass::RateLimited(secs) => {
+            sleep_for = Some(rate_limit_delay(secs, transient_attempt, poll_jitter_ms()));
+            transient_attempt = transient_attempt.saturating_add(1);
+          }
+          PollClass::Transient => {
+            sleep_for = Some(poll_backoff(transient_attempt, poll_jitter_ms()));
+            transient_attempt = transient_attempt.saturating_add(1);
+          }
+          PollClass::ClientError => {
+            consecutive_client_errors += 1;
+            if consecutive_client_errors >= 3 {
+              return ProtocolOutcome::Unavailable(format!(
+                "Hark 同步接口返回 HTTP {status}"
+              ));
+            }
+            sleep_for = Some(poll_backoff(transient_attempt, poll_jitter_ms()));
+            transient_attempt = transient_attempt.saturating_add(1);
+          }
         }
+      }
+      Err(_) => {
+        sleep_for = Some(poll_backoff(transient_attempt, poll_jitter_ms()));
+        transient_attempt = transient_attempt.saturating_add(1);
       }
     }
 
@@ -1271,71 +1419,58 @@ async fn poll_hark_reply(
       guard,
     ) {
       match outcome {
-        HarkPollDecision::NeedsApproval(partial_text, approval) => {
+        HarkPollDecision::NeedsApproval(partial_text, approval, server_id) => {
           return ProtocolOutcome::NeedsApproval {
             partial_text,
             thread_url: Some(format!("https://app.hark.com/chat/{cid}")),
             approval,
+            server_id,
+            user_server_id: find_user_server_id(&messages, before_ids, prompt),
+            notice: None,
           };
         }
         HarkPollDecision::Error(msg) => return ProtocolOutcome::Unavailable(msg),
-        HarkPollDecision::Complete(text, media_items) => {
-          let media = resolve_hark_media_items(client, cookie_header, &media_items).await;
+        HarkPollDecision::Complete(text, media_items, server_id) => {
+          let media = resolve_hark_media_items(client, cookie_header, &media_items, sink).await;
           return ProtocolOutcome::Ok(ProtocolReply {
             text,
             media,
             thread_url: Some(format!("https://app.hark.com/chat/{cid}")),
+            server_id,
+            user_server_id: find_user_server_id(&messages, before_ids, prompt),
+            notice: None,
           });
         }
       }
     }
 
-    let sleep_ms = if !last_emitted.is_empty() { 300 } else { 450 };
-    tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
+    // Healthy/progressing keeps the 300/450ms cadence; failures back off.
+    let delay = sleep_for.unwrap_or_else(|| {
+      Duration::from_millis(if !last_emitted.is_empty() { 300 } else { 450 })
+    });
+    let remaining = hard_deadline.saturating_duration_since(Instant::now());
+    tokio::time::sleep(delay.min(remaining)).await;
   }
 
   ProtocolOutcome::Unavailable("Hark 协议拉取回复超时，请稍后查看".to_string())
 }
 
-pub async fn send_and_poll_reply(
+/// One best-effort snapshot poll, used to learn which messages already exist
+/// before a send (so the reply poll only reacts to new ones).
+async fn pre_poll_snapshot(
+  client: &reqwest::Client,
   cookie_header: &str,
-  timezone: Option<&str>,
-  prompt: &str,
-  attachments: &[DirectUploadAttachment],
-  bound_thread_url: Option<&str>,
-  progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
-) -> ProtocolOutcome<ProtocolReply> {
-  if cookie_header.trim().is_empty() {
-    return ProtocolOutcome::NeedsAuth("缺少 Hark 登录 Cookie".to_string());
-  }
-  let client = match build_protocol_http_client(60) {
-    Ok(c) => c,
-    Err(e) => return ProtocolOutcome::Unavailable(e),
-  };
-  let tz = timezone.filter(|s| !s.trim().is_empty()).unwrap_or("Asia/Shanghai");
-
-  let bound_cid = bound_thread_url.and_then(parse_hark_cid_from_thread_url);
-  let mut cid = if let Some(ref c) = bound_cid {
-    c.clone()
-  } else {
-    match fetch_main_hark_conversation(&client, cookie_header, tz).await {
-      ProtocolOutcome::Ok(c) => c,
-      ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
-      ProtocolOutcome::Unavailable(m) => return ProtocolOutcome::Unavailable(m),
-      ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
-    }
-  };
-
+  cid: &str,
+  manager_id: &str,
+  ignored_request_ids: &HashSet<String>,
+  sink: &Option<CookieSink>,
+) -> HashMap<String, HarkMsgState> {
   let mut messages: HashMap<String, HarkMsgState> = HashMap::new();
-  let mut before_ids: HashSet<String> = HashSet::new();
-  let ignored_ids = HashSet::new();
-  let manager_id = Uuid::new_v4().hyphenated().to_string();
-
   if let Ok(pre_resp) = client
     .get(format!("{HARK_API_BASE}/sync/poll"))
     .query(&[
-      ("conversationId", cid.as_str()),
-      ("manager", manager_id.as_str()),
+      ("conversationId", cid),
+      ("manager", manager_id),
       ("v", "2"),
       ("mode", "in_tab"),
       ("dial", "initial"),
@@ -1345,59 +1480,104 @@ pub async fn send_and_poll_reply(
     .send()
     .await
   {
+    capture_cookies(&pre_resp, sink);
     if pre_resp.status().is_success() {
       if let Ok(pre_json) = pre_resp.json::<Value>().await {
         if let Some(frames) = pre_json.get("frames").and_then(|v| v.as_array()) {
           for fr in frames {
             if let Some(raw_str) = fr.as_str() {
-              apply_hark_frame_with_ctx(raw_str, &cid, &ignored_ids, &mut messages);
+              apply_hark_frame_with_ctx(raw_str, cid, ignored_request_ids, &mut messages);
             } else if fr.is_object() {
-              apply_hark_frame_val_with_ctx(fr, &cid, &ignored_ids, &mut messages);
+              apply_hark_frame_val_with_ctx(fr, cid, ignored_request_ids, &mut messages);
             }
           }
-        }
-        for id in messages.keys() {
-          before_ids.insert(id.clone());
         }
       }
     }
   }
+  messages
+}
+
+pub async fn send_and_poll_reply(
+  cookie_header: &str,
+  timezone: Option<&str>,
+  prompt: &str,
+  attachments: &[DirectUploadAttachment],
+  bound_thread_url: Option<&str>,
+  progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+  idempotency_key: &str,
+  sink: &Option<CookieSink>,
+) -> ProtocolOutcome<ProtocolReply> {
+  if cookie_header.trim().is_empty() {
+    return ProtocolOutcome::NeedsAuth("缺少 Hark 登录 Cookie".to_string());
+  }
+  // Everything before the send POST is definitely-not-accepted (Failed);
+  // a network error or 5xx on the POST itself is unknown (Unavailable).
+  let client = match build_protocol_http_client(60) {
+    Ok(c) => c,
+    Err(e) => return ProtocolOutcome::Failed(e),
+  };
+  let tz = timezone.filter(|s| !s.trim().is_empty()).unwrap_or("Asia/Shanghai");
+
+  let bound_cid = bound_thread_url.and_then(parse_hark_cid_from_thread_url);
+  let mut notice: Option<String> = None;
+  let mut cid = if let Some(ref c) = bound_cid {
+    c.clone()
+  } else {
+    match fetch_main_hark_conversation(&client, cookie_header, tz, sink).await {
+      ProtocolOutcome::Ok(c) => c,
+      ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
+      ProtocolOutcome::Unavailable(m) | ProtocolOutcome::Failed(m) => {
+        return ProtocolOutcome::Failed(m)
+      }
+      _ => return ProtocolOutcome::Failed("Hark 主会话不可用".to_string()),
+    }
+  };
+
+  let ignored_ids = HashSet::new();
+  let manager_id = Uuid::new_v4().hyphenated().to_string();
+  let mut messages = pre_poll_snapshot(&client, cookie_header, &cid, &manager_id, &ignored_ids, sink).await;
+  let mut before_ids: HashSet<String> = messages.keys().cloned().collect();
 
   let mut used_bound = bound_cid.is_some();
   let mut response_message_id = Uuid::new_v4().hyphenated().to_string();
-  let mut send_ok = false;
-  let mut last_send_err = String::new();
 
   for attempt in 0..2 {
     if attempt > 0 {
-      if !used_bound {
-        break;
-      }
-      cid = match fetch_main_hark_conversation(&client, cookie_header, tz).await {
+      // Only reached after a 404 on the bound thread: switch to the main
+      // conversation and re-snapshot it, so its history is not mistaken
+      // for this turn's reply.
+      cid = match fetch_main_hark_conversation(&client, cookie_header, tz, sink).await {
         ProtocolOutcome::Ok(c) => c,
         ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
-        ProtocolOutcome::Unavailable(m) => return ProtocolOutcome::Unavailable(m),
-        ProtocolOutcome::NeedsApproval { .. } => unreachable!(),
+        ProtocolOutcome::Unavailable(m) | ProtocolOutcome::Failed(m) => {
+          return ProtocolOutcome::Failed(m)
+        }
+        _ => return ProtocolOutcome::Failed("Hark 主会话不可用".to_string()),
       };
       used_bound = false;
       response_message_id = Uuid::new_v4().hyphenated().to_string();
+      notice = Some("原对话已失效，已切换到主对话".to_string());
+      messages = pre_poll_snapshot(&client, cookie_header, &cid, &manager_id, &ignored_ids, sink).await;
+      before_ids = messages.keys().cloned().collect();
     }
 
     let uploaded_atts = if attachments.is_empty() {
       Vec::new()
     } else {
-      match upload_hark_attachments(&client, cookie_header, &cid, attachments).await {
+      match upload_hark_attachments(&client, cookie_header, &cid, attachments, sink).await {
         Ok(list) => list,
         Err(e) => {
           if let Some(rest) = e.strip_prefix("NEEDS_AUTH:") {
             return ProtocolOutcome::NeedsAuth(rest.to_string());
           }
-          return ProtocolOutcome::Unavailable(e);
+          return ProtocolOutcome::Failed(e);
         }
       }
     };
 
-    let idempotency_key = Uuid::new_v4().hyphenated().to_string();
+    // The same idempotency key is reused across the thread-switch retry and
+    // across user-initiated retries of the same local message.
     let mut send_body = serde_json::json!({
       "timezone": tz,
       "conversationId": cid,
@@ -1420,12 +1600,12 @@ pub async fn send_and_poll_reply(
       Ok(r) => r,
       Err(e) => return ProtocolOutcome::Unavailable(format!("Hark 发送请求失败: {e}")),
     };
+    capture_cookies(&send_resp, sink);
     let status = send_resp.status().as_u16();
     if status == 401 || status == 403 {
       return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string());
     }
     if send_resp.status().is_success() {
-      send_ok = true;
       break;
     }
     let body_snip: String = send_resp
@@ -1435,21 +1615,23 @@ pub async fn send_and_poll_reply(
       .chars()
       .take(180)
       .collect();
-    last_send_err = if body_snip.is_empty() {
+    let send_err = if body_snip.is_empty() {
       format!("Hark 发送返回 HTTP {status}")
     } else {
       format!("Hark 发送返回 HTTP {status}: {body_snip}")
     };
-    if !(used_bound && matches!(status, 400 | 404 | 422)) {
-      break;
+    // Only a 404 on the bound thread means the thread is gone; 400/422 and
+    // other 4xx are real rejections and must not silently switch threads.
+    if used_bound && status == 404 && attempt == 0 {
+      continue;
     }
+    if (400..500).contains(&status) {
+      return ProtocolOutcome::Failed(send_err);
+    }
+    return ProtocolOutcome::Unavailable(send_err);
   }
 
-  if !send_ok {
-    return ProtocolOutcome::Unavailable(last_send_err);
-  }
-
-  poll_hark_reply(
+  let outcome = poll_hark_reply(
     &client,
     cookie_header,
     &cid,
@@ -1459,8 +1641,32 @@ pub async fn send_and_poll_reply(
     &ignored_ids,
     None,
     progress_tx,
+    sink,
+    Some(prompt),
   )
-  .await
+  .await;
+  match outcome {
+    ProtocolOutcome::Ok(mut reply) => {
+      reply.notice = notice;
+      ProtocolOutcome::Ok(reply)
+    }
+    ProtocolOutcome::NeedsApproval {
+      partial_text,
+      thread_url,
+      approval,
+      server_id,
+      user_server_id,
+      notice: _,
+    } => ProtocolOutcome::NeedsApproval {
+      partial_text,
+      thread_url,
+      approval,
+      server_id,
+      user_server_id,
+      notice,
+    },
+    other => other,
+  }
 }
 
 pub async fn resolve_approval_and_resume(
@@ -1470,6 +1676,7 @@ pub async fn resolve_approval_and_resume(
   request_id: &str,
   decision_value: &str,
   progress_tx: Option<tokio::sync::mpsc::UnboundedSender<String>>,
+  sink: &Option<CookieSink>,
 ) -> ProtocolOutcome<ProtocolReply> {
   if cookie_header.trim().is_empty() {
     return ProtocolOutcome::NeedsAuth("缺少 Hark 登录 Cookie".to_string());
@@ -1507,6 +1714,7 @@ pub async fn resolve_approval_and_resume(
     .send()
     .await
   {
+    capture_cookies(&pre_resp, sink);
     if pre_resp.status().is_success() {
       if let Ok(pre_json) = pre_resp.json::<Value>().await {
         if let Some(frames) = pre_json.get("frames").and_then(|v| v.as_array()) {
@@ -1611,17 +1819,25 @@ pub async fn resolve_approval_and_resume(
     Ok(r) => r,
     Err(e) => return ProtocolOutcome::Unavailable(format!("Hark 提交审批失败: {e}")),
   };
+  capture_cookies(&resp, sink);
   let status = resp.status().as_u16();
   if status == 401 || status == 403 {
     return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string());
   }
   if !resp.status().is_success() {
     let snip: String = resp.text().await.unwrap_or_default().chars().take(160).collect();
-    return ProtocolOutcome::Unavailable(if snip.is_empty() {
+    let msg = if snip.is_empty() {
       format!("Hark 审批提交返回 HTTP {status}")
     } else {
       format!("Hark 审批提交返回 HTTP {status}: {snip}")
-    });
+    };
+    // A 4xx here means the approval no longer exists server-side (expired
+    // or handled elsewhere); keeping it locally would wedge the composer.
+    // 5xx stays unknown: the decision may have been applied.
+    if (400..500).contains(&status) {
+      return ProtocolOutcome::StaleApproval(msg);
+    }
+    return ProtocolOutcome::Unavailable(msg);
   }
 
   for m in messages.values_mut() {
@@ -1652,14 +1868,333 @@ pub async fn resolve_approval_and_resume(
     &ignored_ids,
     Some(pre_texts),
     progress_tx,
+    sink,
+    None,
   )
   .await
 }
 
+pub struct ServerSnapshot {
+  pub messages: Vec<ServerChatMessage>,
+  pub thread_url: Option<String>,
+  pub notice: Option<String>,
+}
+
+enum SnapshotFetch {
+  Frames(Vec<Value>),
+  NeedsAuth,
+  NotFound,
+  Unavailable(String),
+}
+
+async fn fetch_snapshot_frames(
+  client: &reqwest::Client,
+  cookie_header: &str,
+  cid: &str,
+  manager_id: &str,
+  sink: &Option<CookieSink>,
+) -> SnapshotFetch {
+  let resp = match client
+    .get(format!("{HARK_API_BASE}/sync/poll"))
+    .query(&[
+      ("conversationId", cid),
+      ("manager", manager_id),
+      ("v", "2"),
+      ("mode", "in_tab"),
+      ("dial", "initial"),
+      ("first", "1"),
+    ])
+    .headers(hark_headers(cookie_header))
+    .send()
+    .await
+  {
+    Ok(r) => r,
+    Err(e) => return SnapshotFetch::Unavailable(format!("Hark 同步请求失败: {e}")),
+  };
+  capture_cookies(&resp, sink);
+  let status = resp.status().as_u16();
+  if status == 401 || status == 403 {
+    return SnapshotFetch::NeedsAuth;
+  }
+  if status == 404 {
+    return SnapshotFetch::NotFound;
+  }
+  if !resp.status().is_success() {
+    return SnapshotFetch::Unavailable(format!("Hark 同步接口返回 HTTP {status}"));
+  }
+  let Ok(json) = resp.json::<Value>().await else {
+    return SnapshotFetch::Unavailable("Hark 同步响应无效".to_string());
+  };
+  let mut frames = Vec::new();
+  if let Some(arr) = json.get("frames").and_then(|v| v.as_array()) {
+    for fr in arr {
+      if let Some(raw) = fr.as_str() {
+        if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
+          frames.push(parsed);
+        }
+      } else if fr.is_object() {
+        frames.push(fr.clone());
+      }
+    }
+  }
+  SnapshotFetch::Frames(frames)
+}
+
+fn upsert_ordered(
+  ordered: &mut Vec<HarkMsgState>,
+  index: &mut HashMap<String, usize>,
+  state: HarkMsgState,
+) {
+  match index.get(&state.id) {
+    Some(&i) => ordered[i] = state,
+    None => {
+      index.insert(state.id.clone(), ordered.len());
+      ordered.push(state);
+    }
+  }
+}
+
+/// Flatten snapshot/patch frames into messages in first-seen server order.
+fn ordered_snapshot_messages(frames: &[Value], cid: &str) -> Vec<HarkMsgState> {
+  let ignored = HashSet::new();
+  let mut ordered: Vec<HarkMsgState> = Vec::new();
+  let mut index: HashMap<String, usize> = HashMap::new();
+  for frame in frames {
+    let kind = frame.get("type").and_then(|v| v.as_str()).unwrap_or("");
+    if kind == "snapshot" {
+      let data = frame.get("data").unwrap_or(frame);
+      if let Some(arr) = data.get("messages").and_then(|v| v.as_array()) {
+        for m in arr {
+          if let Some(state) = parse_hark_msg(None, m, cid, &ignored) {
+            upsert_ordered(&mut ordered, &mut index, state);
+          }
+        }
+      } else if let Some(obj) = data.get("messages").and_then(|v| v.as_object()) {
+        for (id, m) in obj {
+          if let Some(state) = parse_hark_msg(Some(id.as_str()), m, cid, &ignored) {
+            upsert_ordered(&mut ordered, &mut index, state);
+          }
+        }
+      }
+    } else if kind == "patches" {
+      let patches = frame
+        .get("data")
+        .and_then(|v| v.as_array())
+        .or_else(|| frame.get("patches").and_then(|v| v.as_array()));
+      let Some(arr) = patches else { continue };
+      for p in arr {
+        let op = p.get("op").and_then(|v| v.as_str()).unwrap_or("");
+        match op {
+          "entry_add" | "message_add" => {
+            let entry_kind = p.get("entry").and_then(|v| v.as_str()).unwrap_or("message");
+            if entry_kind != "message" {
+              continue;
+            }
+            let id = p.get("id").or_else(|| p.get("messageId")).and_then(|v| v.as_str());
+            if let Some(m) = p.get("value").or_else(|| p.get("message")) {
+              if let Some(state) = parse_hark_msg(id, m, cid, &ignored) {
+                upsert_ordered(&mut ordered, &mut index, state);
+              }
+            }
+          }
+          "message_update" => {
+            let id = p
+              .get("id")
+              .or_else(|| p.get("messageId"))
+              .and_then(|v| v.as_str())
+              .unwrap_or("");
+            let Some(&i) = index.get(id) else { continue };
+            let fields = p.get("fields").unwrap_or(p);
+            let existing = &mut ordered[i];
+            if let Some(c) = fields
+              .get("content")
+              .or_else(|| fields.get("text"))
+              .or_else(|| fields.get("message"))
+              .and_then(|v| v.as_str())
+            {
+              existing.content = c.to_string();
+            }
+            if let Some(delta) = fields.get("delta").and_then(|v| v.as_str()) {
+              existing.content.push_str(delta);
+            }
+            if let Some(s) = fields.get("isStreaming").and_then(|v| v.as_bool()) {
+              existing.is_streaming = s;
+            }
+            if let Some(js) = fields.get("jobStatus").and_then(|v| v.as_str()) {
+              existing.job_status = js.to_string();
+            }
+            if let Some(arts) = fields.get("artifacts").and_then(|v| v.as_array()) {
+              existing.artifacts = arts.clone();
+            }
+            if let Some(atts) = fields.get("attachments").and_then(|v| v.as_array()) {
+              existing.attachments = atts.clone();
+            }
+          }
+          _ => {}
+        }
+      }
+    }
+  }
+  ordered
+}
+
+fn snapshot_message_keep(m: &HarkMsgState) -> bool {
+  let low = m.job_status.to_ascii_lowercase();
+  match m.role.to_ascii_lowercase().as_str() {
+    "user" => !m.content.trim().is_empty(),
+    // Only settled assistant messages sync; streaming/approval/failed
+    // placeholders would otherwise be frozen into local history.
+    "assistant" => {
+      !m.is_streaming
+        && m.pending_approval.is_none()
+        && !matches!(
+          low.as_str(),
+          "running"
+            | "pending"
+            | "queued"
+            | "generating"
+            | "searching"
+            | "processing"
+            | "waiting_approval"
+            | "requires_action"
+            | "pending_approval"
+            | "awaiting_confirmation"
+            | "waiting_confirmation"
+            | "approval_required"
+            | "needs_approval"
+            | "requires_approval"
+            | "failed"
+            | "error"
+            | "cancelled"
+        )
+        && (!m.content.trim().is_empty() || !m.artifacts.is_empty() || !m.attachments.is_empty())
+    }
+    _ => false,
+  }
+}
+
+/// Fetch the bound thread's server snapshot (or the main conversation when
+/// unbound / the bound thread is gone) for local history reconciliation.
+/// Media is resolved only for assistant messages not already known locally,
+/// most recent first, capped so a long history cannot trigger unbounded
+/// downloads.
+pub async fn fetch_chat_snapshot(
+  cookie_header: &str,
+  bound_thread_url: Option<&str>,
+  timezone: Option<&str>,
+  known_server_ids: &HashSet<String>,
+  sink: &Option<CookieSink>,
+) -> ProtocolOutcome<ServerSnapshot> {
+  if cookie_header.trim().is_empty() {
+    return ProtocolOutcome::NeedsAuth("缺少 Hark 登录 Cookie".to_string());
+  }
+  let client = match build_protocol_http_client(35) {
+    Ok(c) => c,
+    Err(e) => return ProtocolOutcome::Unavailable(e),
+  };
+  let tz = timezone.filter(|s| !s.trim().is_empty()).unwrap_or("Asia/Shanghai");
+  let manager_id = Uuid::new_v4().hyphenated().to_string();
+  let bound_cid = bound_thread_url.and_then(parse_hark_cid_from_thread_url);
+
+  let mut notice: Option<String> = None;
+  let (cid, frames) = match bound_cid {
+    Some(bound) => match fetch_snapshot_frames(&client, cookie_header, &bound, &manager_id, sink).await {
+      SnapshotFetch::Frames(frames) => (bound, frames),
+      SnapshotFetch::NeedsAuth => {
+        return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string())
+      }
+      SnapshotFetch::Unavailable(m) => return ProtocolOutcome::Unavailable(m),
+      SnapshotFetch::NotFound => {
+        let main = match fetch_main_hark_conversation(&client, cookie_header, tz, sink).await {
+          ProtocolOutcome::Ok(c) => c,
+          ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
+          ProtocolOutcome::Unavailable(m) | ProtocolOutcome::Failed(m) => {
+            return ProtocolOutcome::Unavailable(m)
+          }
+          _ => return ProtocolOutcome::Unavailable("Hark 主会话不可用".to_string()),
+        };
+        notice = Some("原对话已失效，已切换到主对话".to_string());
+        match fetch_snapshot_frames(&client, cookie_header, &main, &manager_id, sink).await {
+          SnapshotFetch::Frames(frames) => (main, frames),
+          SnapshotFetch::NeedsAuth => {
+            return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string())
+          }
+          SnapshotFetch::NotFound => {
+            return ProtocolOutcome::Unavailable("Hark 主会话不可用".to_string())
+          }
+          SnapshotFetch::Unavailable(m) => return ProtocolOutcome::Unavailable(m),
+        }
+      }
+    },
+    None => {
+      let main = match fetch_main_hark_conversation(&client, cookie_header, tz, sink).await {
+        ProtocolOutcome::Ok(c) => c,
+        ProtocolOutcome::NeedsAuth(m) => return ProtocolOutcome::NeedsAuth(m),
+        ProtocolOutcome::Unavailable(m) | ProtocolOutcome::Failed(m) => {
+          return ProtocolOutcome::Unavailable(m)
+        }
+        _ => return ProtocolOutcome::Unavailable("Hark 主会话不可用".to_string()),
+      };
+      match fetch_snapshot_frames(&client, cookie_header, &main, &manager_id, sink).await {
+        SnapshotFetch::Frames(frames) => (main, frames),
+        SnapshotFetch::NeedsAuth => {
+          return ProtocolOutcome::NeedsAuth("Hark 登录已过期".to_string())
+        }
+        SnapshotFetch::NotFound => {
+          return ProtocolOutcome::Unavailable("Hark 主会话不可用".to_string())
+        }
+        SnapshotFetch::Unavailable(m) => return ProtocolOutcome::Unavailable(m),
+      }
+    }
+  };
+
+  let ordered = ordered_snapshot_messages(&frames, &cid);
+  let eligible: Vec<&HarkMsgState> = ordered.iter().filter(|m| snapshot_message_keep(m)).collect();
+  let resolve_at: HashSet<usize> = eligible
+    .iter()
+    .enumerate()
+    .filter(|(_, m)| {
+      m.role.eq_ignore_ascii_case("assistant")
+        && (!m.artifacts.is_empty() || !m.attachments.is_empty())
+        && !known_server_ids.contains(&m.id)
+    })
+    .map(|(i, _)| i)
+    .collect::<Vec<_>>()
+    .into_iter()
+    .rev()
+    .take(20)
+    .collect();
+
+  let mut messages = Vec::with_capacity(eligible.len());
+  for (i, m) in eligible.iter().enumerate() {
+    let media = if resolve_at.contains(&i) {
+      let mut items = m.artifacts.clone();
+      items.extend(m.attachments.iter().cloned());
+      resolve_hark_media_items(&client, cookie_header, &items, sink).await
+    } else {
+      Vec::new()
+    };
+    messages.push(ServerChatMessage {
+      server_id: m.id.clone(),
+      role: m.role.to_ascii_lowercase(),
+      content: m.content.clone(),
+      media,
+    });
+  }
+
+  ProtocolOutcome::Ok(ServerSnapshot {
+    messages,
+    thread_url: Some(format!("https://app.hark.com/chat/{cid}")),
+    notice,
+  })
+}
+
 enum HarkPollDecision {
-  NeedsApproval(String, DirectApprovalRequest),
+  // partial text, approval, partial assistant server id
+  NeedsApproval(String, DirectApprovalRequest, Option<String>),
   Error(String),
-  Complete(String, Vec<Value>),
+  // text, media items, assistant server id
+  Complete(String, Vec<Value>, Option<String>),
 }
 
 #[cfg(test)]
@@ -1747,7 +2282,8 @@ fn evaluate_hark_poll_state_inner(
       let partial = best_payload
         .map(|b| b.content.clone())
         .unwrap_or_default();
-      return Some(HarkPollDecision::NeedsApproval(partial, req.clone()));
+      let partial_id = best_payload.map(|b| b.id.clone());
+      return Some(HarkPollDecision::NeedsApproval(partial, req.clone(), partial_id));
     }
     let low = m.job_status.to_ascii_lowercase();
     if matches!(
@@ -1798,7 +2334,11 @@ fn evaluate_hark_poll_state_inner(
         all_media_items.extend(m.artifacts.iter().cloned());
         all_media_items.extend(m.attachments.iter().cloned());
       }
-      return Some(HarkPollDecision::Complete(best.content.clone(), all_media_items));
+      return Some(HarkPollDecision::Complete(
+        best.content.clone(),
+        all_media_items,
+        Some(best.id.clone()),
+      ));
     }
   } else if any_active {
     *idle_deadline = (Instant::now() + Duration::from_secs(60)).min(hard_deadline);
@@ -1939,85 +2479,11 @@ pub async fn start_hark_desktop_oauth(
 }
 
 fn push_set_cookie_string(raw_line: &str, out: &mut Vec<Value>, now_secs: i64) {
-  let trimmed = raw_line.trim();
-  if trimmed.is_empty() {
-    return;
-  }
-  let mut parts = trimmed.split(';');
-  let Some(kv) = parts.next().map(str::trim).filter(|s| !s.is_empty()) else {
-    return;
-  };
-  let Some((name, value)) = kv.split_once('=') else {
-    return;
-  };
-  let name = name.trim();
-  if name.is_empty() {
-    return;
-  }
-
-  let mut domain = "app.hark.com".to_string();
-  let mut path = "/".to_string();
-  let mut secure = name.starts_with("__Secure-") || name.starts_with("__Host-");
-  let mut http_only = false;
-  let mut same_site: Option<String> = None;
-  let mut expiration_date: Option<i64> = None;
-
-  for attr in parts {
-    let attr = attr.trim();
-    if attr.is_empty() {
-      continue;
-    }
-    if attr.eq_ignore_ascii_case("secure") {
-      secure = true;
-      continue;
-    }
-    if attr.eq_ignore_ascii_case("httponly") {
-      http_only = true;
-      continue;
-    }
-    let Some((k, v)) = attr.split_once('=') else {
-      continue;
-    };
-    let k = k.trim();
-    let v = v.trim();
-    if k.eq_ignore_ascii_case("domain") && !v.is_empty() {
-      let clean = v.trim_start_matches('.');
-      if !clean.is_empty() {
-        domain = if name.starts_with("__Host-") {
-          clean.to_string()
-        } else {
-          format!(".{clean}")
-        };
-      }
-    } else if k.eq_ignore_ascii_case("path") && !v.is_empty() {
-      path = v.to_string();
-    } else if k.eq_ignore_ascii_case("samesite") && !v.is_empty() {
-      same_site = Some(v.to_ascii_lowercase());
-    } else if k.eq_ignore_ascii_case("max-age") {
-      if let Ok(secs) = v.parse::<i64>() {
-        if secs <= 0 {
-          return;
-        }
-        expiration_date = Some(now_secs + secs);
-      }
+  if let Some(cookie) = parse_set_cookie(raw_line, now_secs) {
+    if !cookie.delete {
+      out.push(cookie.to_value());
     }
   }
-
-  let mut obj = serde_json::json!({
-    "name": name,
-    "value": value.trim(),
-    "domain": domain,
-    "path": path,
-    "secure": secure,
-    "httpOnly": http_only,
-  });
-  if let Some(ss) = same_site {
-    obj["sameSite"] = Value::String(ss);
-  }
-  if let Some(exp) = expiration_date {
-    obj["expirationDate"] = Value::Number(exp.into());
-  }
-  out.push(obj);
 }
 
 pub fn serialize_hark_redeemed_cookies(
@@ -2204,7 +2670,7 @@ mod tests {
       &mut idle,
       hard,
     );
-    assert!(matches!(res, Some(HarkPollDecision::Complete(ref txt, _)) if txt == "OK"));
+    assert!(matches!(res, Some(HarkPollDecision::Complete(ref txt, _, _)) if txt == "OK"));
   }
 
   #[test]
@@ -2350,7 +2816,7 @@ mod tests {
       hard,
     );
     match res {
-      Some(HarkPollDecision::Complete(txt, items)) => {
+      Some(HarkPollDecision::Complete(txt, items, _)) => {
         assert_eq!(txt, "画好了：热带雨林");
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["s3Key"], "gen/rainforest_01.png");
@@ -2387,12 +2853,82 @@ mod tests {
       hard,
     );
     match res2 {
-      Some(HarkPollDecision::Complete(txt, items)) => {
+      Some(HarkPollDecision::Complete(txt, items, _)) => {
         assert!(txt.is_empty());
         assert_eq!(items.len(), 1);
         assert_eq!(items[0]["s3Key"], "gen/only.png");
       }
       _ => panic!("expected Complete for attachment-only message"),
     }
+  }
+  #[test]
+  fn poll_status_classification_and_backoff() {
+    let now = 1_700_000_000;
+    assert_eq!(classify_poll_status(200, None, now), PollClass::Healthy);
+    assert_eq!(classify_poll_status(401, None, now), PollClass::NeedsAuth);
+    assert_eq!(classify_poll_status(403, None, now), PollClass::NeedsAuth);
+    assert_eq!(
+      classify_poll_status(429, Some("5"), now),
+      PollClass::RateLimited(Some(5))
+    );
+    assert_eq!(
+      classify_poll_status(429, None, now),
+      PollClass::RateLimited(None)
+    );
+    // Retry-After as HTTP date: 60s ahead of `now` (2023-11-14T22:14:20Z).
+    assert_eq!(
+      classify_poll_status(429, Some("Tue, 14 Nov 2023 22:14:20 GMT"), now),
+      PollClass::RateLimited(Some(60))
+    );
+    assert_eq!(classify_poll_status(500, None, now), PollClass::Transient);
+    assert_eq!(classify_poll_status(503, None, now), PollClass::Transient);
+    assert_eq!(classify_poll_status(404, None, now), PollClass::ClientError);
+    assert_eq!(classify_poll_status(422, None, now), PollClass::ClientError);
+    assert_eq!(classify_poll_status(302, None, now), PollClass::ClientError);
+
+    assert_eq!(poll_backoff(0, 0), Duration::from_secs(1));
+    assert_eq!(poll_backoff(1, 0), Duration::from_secs(2));
+    assert_eq!(poll_backoff(2, 0), Duration::from_secs(4));
+    assert_eq!(poll_backoff(3, 0), Duration::from_secs(8));
+    assert_eq!(poll_backoff(9, 250), Duration::from_secs(8));
+    assert_eq!(poll_backoff(0, 250), Duration::from_millis(1250));
+
+    assert_eq!(rate_limit_delay(Some(5), 0, 0), Duration::from_secs(5));
+    assert_eq!(rate_limit_delay(Some(120), 0, 0), Duration::from_secs(30));
+    assert_eq!(rate_limit_delay(Some(0), 0, 0), Duration::from_millis(500));
+    assert_eq!(rate_limit_delay(None, 1, 0), Duration::from_secs(2));
+  }
+
+  #[test]
+  fn snapshot_frames_flatten_in_order_and_filter_unsettled() {
+    let frames = vec![
+      serde_json::json!({"type":"snapshot","data":{"messages":[
+        {"id":"u1","role":"user","content":"问题"},
+        {"id":"a1","role":"assistant","content":"生成中","isStreaming":true,"jobStatus":"running"},
+        {"id":"a2","role":"assistant","content":"旧回复","jobStatus":"completed"}
+      ]}}),
+      serde_json::json!({"type":"patches","data":[
+        {"op":"message_update","id":"a1","fields":{"content":"新回复","isStreaming":false,"jobStatus":"completed"}},
+        {"op":"entry_add","entry":"message","id":"u2","value":{"id":"u2","role":"user","content":"追问"}}
+      ]}),
+    ];
+    let ordered = ordered_snapshot_messages(&frames, "cid");
+    let ids: Vec<&str> = ordered.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(ids, vec!["u1", "a1", "a2", "u2"]);
+    assert_eq!(ordered[1].content, "新回复");
+    assert!(ordered.iter().all(|m| snapshot_message_keep(m)));
+
+    let streaming = HarkMsgState {
+      id: "x".into(),
+      role: "assistant".into(),
+      content: "partial".into(),
+      is_streaming: true,
+      job_status: "running".into(),
+      error: None,
+      artifacts: Vec::new(),
+      attachments: Vec::new(),
+      pending_approval: None,
+    };
+    assert!(!snapshot_message_keep(&streaming));
   }
 }

@@ -26,7 +26,20 @@ pub enum ProtocolOutcome<T> {
     partial_text: String,
     thread_url: Option<String>,
     approval: crate::storage::DirectApprovalRequest,
+    /// Server id of the partial assistant message, when known.
+    server_id: Option<String>,
+    /// Server id of the user message that triggered the approval, when known.
+    user_server_id: Option<String>,
+    /// Transient user-facing notice (e.g. thread switch), view-only.
+    notice: Option<String>,
   },
+  /// Definitely not accepted by the server (pre-send failure or send 4xx).
+  /// Safe to mark the local message failed and retry later.
+  Failed(String),
+  /// The approval being resolved no longer exists server-side (4xx on
+  /// tool-response): expired or handled on another device.
+  StaleApproval(String),
+  /// Outcome unknown: the request may have been accepted.
   Unavailable(String),
 }
 
@@ -35,6 +48,12 @@ pub struct ProtocolReply {
   pub text: String,
   pub media: Vec<MediaAttachment>,
   pub thread_url: Option<String>,
+  /// Server id of the assistant reply, when known.
+  pub server_id: Option<String>,
+  /// Server id of the user message, when observed in the poll snapshot.
+  pub user_server_id: Option<String>,
+  /// Transient user-facing notice (e.g. thread switch), view-only.
+  pub notice: Option<String>,
 }
 
 pub fn build_protocol_http_client(timeout_secs: u64) -> Result<reqwest::Client, String> {
