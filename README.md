@@ -3,7 +3,7 @@
 Hark 专用的 iOS 多账号客户端：在多个 Hark 账号之间切换，查看每日 / 每月额度，原生收发对话。
 面向 **iOS 15.0+**，以 **iPhone 13 Pro Max / iOS 15.1.1（19B81）** 为实测目标。
 
-> 状态：**WIP**。前端构建与 Safari 15 兼容检查已通过；Rust、Swift 尚未编译，未做真机验证。
+> 状态：**WIP**。前端构建与 Safari 15 兼容检查已通过；Rust、Swift 已在 CI（macOS runner）编译通过并产出未签名 IPA，单元测试在 CI 运行；尚未做真机验证。
 > 未完成项与已知风险见 [docs/HARK-IOS15-STATUS.md](docs/HARK-IOS15-STATUS.md)。
 
 ## 为什么是专版
