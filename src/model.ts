@@ -1,4 +1,4 @@
-export type Provider = 'apple' | 'google';
+export type Provider = 'apple' | 'google' | 'email';
 export interface Upload { name: string; mimeType: string; dataBase64: string; size: number }
 
 /** Delivery state of an outgoing message. Absent on historical/legacy records. */
@@ -30,6 +30,10 @@ export interface Account {
 
 export interface View {
   accounts: Account[]; active: string | null; loading: boolean; error: string;
+  /** Cause of the last initial-load failure, '' when load succeeded. */
+  loadError: string;
+  /** Persisted proxy URL for Hark traffic, '' = direct. */
+  proxyUrl: string;
   /** Transient toast for the active account (or the account list), '' when none. */
   notice: string;
   busy: Record<string, string>; progress: Record<string, string>;
@@ -53,4 +57,6 @@ export interface API {
   sync(id: string): Promise<boolean>;
   /** App returned to the foreground: sync the active account if it needs it. */
   foreground(): void;
+  /** Persist + apply the proxy URL ('' clears). Takes effect immediately. */
+  setProxy(url: string): Promise<boolean>;
 }

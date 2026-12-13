@@ -97,3 +97,19 @@ ul.chatlist { list-style: none; margin: 0; padding: 0; }
 .primary-danger:active { opacity: .8; background: var(--danger); }
 .login-note { display: block; margin-top: 16px; font-size: 13px; color: var(--text-2); text-align: center; }
 .list-login { padding: 20px 16px; }
+.proxy-row {
+  width: 100%; min-height: 52px; border-radius: 14px; padding: 14px;
+  display: flex; align-items: center; gap: 10px; text-align: left;
+  font-size: 17px; background: var(--field); color: var(--text);
+}
+.proxy-row:active { opacity: .65; }
+.proxy-row > span:first-child { flex: none; }
+.proxy-value {
+  flex: 1; min-width: 0; text-align: right; color: var(--text-2);
+  font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.empty-detail {
+  color: var(--danger); font-size: 15px; line-height: 1.5;
+  word-break: break-word; overflow-wrap: break-word; margin: 0 0 18px;
+}
+.group-note { color: var(--text-2); font-size: 13px; line-height: 1.5; padding: 8px 16px 0; margin: 0; }

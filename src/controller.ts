@@ -5,7 +5,7 @@ export interface Progress { id: string; request: string; text: string }
 export type Call = <T>(name: string, args?: Record<string, unknown>) => Promise<T>;
 
 export function controller(call: Call, draw: (s: View) => void) {
-  const s: View = { accounts: [], active: null, loading: false, error: '', notice: '', busy: {}, progress: {} };
+  const s: View = { accounts: [], active: null, loading: false, error: '', loadError: '', proxyUrl: '', notice: '', busy: {}, progress: {} };
   const jobs = new Map<string, string>();
   const errors = new Map<string, string>();
   const notices = new Map<string, string>();
@@ -39,10 +39,12 @@ export function controller(call: Call, draw: (s: View) => void) {
     s.loading = true; errors.clear(); render();
     try {
       s.accounts = await call<Account[]>('get_manager_state');
+      s.loadError = '';
+      try { s.proxyUrl = (await call<string | null>('get_proxy_url')) || ''; } catch { /* keep last known */ }
       for (const account of s.accounts) takeNotice(account.id, account);
       if (!s.accounts.some((a) => a.id === s.active)) s.active = null;
       return true;
-    } catch (e) { report(s.active ?? 'new', e); return false; }
+    } catch (e) { s.loadError = String(e); report(s.active ?? 'new', e); return false; }
     finally { s.loading = false; render(); }
   }
 
@@ -130,6 +132,14 @@ export function controller(call: Call, draw: (s: View) => void) {
     },
     foreground() {
       maybeSync(s.active);
+    },
+    async setProxy(url) {
+      try {
+        s.proxyUrl = (await call<string | null>('set_proxy_url', { url })) || '';
+        errors.delete(s.active ?? 'new'); errors.delete('new');
+        render();
+        return true;
+      } catch (e) { report(s.active ?? 'new', e); render(); return false; }
     },
     async stop(id) {
       const request = jobs.get(id), was = s.busy[id];

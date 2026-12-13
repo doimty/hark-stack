@@ -45,13 +45,14 @@ function harness() {
     rename: record('rename'), send: record('send'), approve: record('approve'),
     open: record('open'), abandonApproval: record('abandonApproval'),
     retry: record('retry'), discard: record('discard'), sync: record('sync'),
+    setProxy: record('setProxy'),
   };
   const root = document.createElement('div');
   document.body.appendChild(root);
   const render = mount(root, api);
   const view = (partial: Partial<View> = {}): View => ({
     accounts: accounts(), active: null, loading: false, error: '', notice: '',
-    busy: {}, progress: {}, ...partial,
+    loadError: '', proxyUrl: '', busy: {}, progress: {}, ...partial,
   });
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   return { root, render, view, calls, tick };
@@ -93,6 +94,39 @@ describe('chat list page', () => {
     h.render(h.view({ accounts: [] }));
     expect(h.root.textContent).toContain('使用 Google 登录');
     expect(h.root.textContent).toContain('使用 Apple 登录');
+    expect(h.root.textContent).toContain('使用邮箱登录');
+    expect(h.root.textContent).toContain('网络代理');
+    expect(h.root.textContent).toContain('未设置（直连）');
+  });
+});
+
+describe('load failure and proxy setting', () => {
+  it('shows the real load error cause, not a bare failure label', () => {
+    const h = harness();
+    h.render(h.view({ accounts: [], loadError: '本地数据损坏，未覆盖原文件' }));
+    expect(h.root.textContent).toContain('载入失败');
+    expect(h.root.textContent).toContain('本地数据损坏，未覆盖原文件');
+  });
+
+  it('keeps the welcome screen when only login failed', () => {
+    const h = harness();
+    h.render(h.view({ accounts: [], error: '无法发起 Hark 登录：连接超时' }));
+    expect(h.root.textContent).toContain('使用 Google 登录');
+    expect(h.root.textContent).not.toContain('载入失败');
+  });
+
+  it('opens the proxy sheet from the login screen and saves', async () => {
+    const h = harness();
+    h.render(h.view({ accounts: [], proxyUrl: 'http://127.0.0.1:7890/' }));
+    expect(h.root.textContent).toContain('http://127.0.0.1:7890');
+    h.root.querySelector<HTMLElement>('[data-cmd="proxy"]')!.click();
+    await h.tick();
+    const input = h.root.querySelector<HTMLInputElement>('#proxy-url')!;
+    expect(input).not.toBeNull();
+    input.value = 'socks5://127.0.0.1:1080';
+    h.root.querySelector<HTMLElement>('[data-cmd="save-proxy"]')!.click();
+    await h.tick();
+    expect(h.calls).toContain('setProxy:socks5://127.0.0.1:1080');
   });
 });
 

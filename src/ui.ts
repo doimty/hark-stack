@@ -12,14 +12,20 @@ type Draft = { text: string; files: Upload[]; reading: boolean };
 const DEPTH: Record<Page, number> = { list: 0, chat: 1, info: 2 };
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+function proxyLabel(s: View): string {
+  return s.proxyUrl ? s.proxyUrl.replace(/\/\//, '//').replace(/\/$/, '') : '未设置（直连）';
+}
+
 function loginChoices(s: View, id: string): string {
   const busy = Object.values(s.busy).includes('login');
   return `<div class="choices">
     <button class="primary" data-cmd="google"${disabled(busy)}>使用 Google 登录</button>
     <button class="alt" data-cmd="apple"${disabled(busy)}>使用 Apple 登录</button>
+    <button class="alt" data-cmd="email"${disabled(busy)}>使用邮箱登录</button>
+    <button class="proxy-row" data-cmd="proxy"><span>网络代理</span><span class="proxy-value">${esc(proxyLabel(s))}</span></button>
   </div><span class="login-note">${s.busy[id] === 'login'
     ? '请在系统授权窗口完成登录…'
-    : '通过 iOS 系统窗口授权，登录信息保存在本机钥匙串。'}</span>`;
+    : '通过 iOS 系统窗口授权，登录信息保存在本机钥匙串。连不上 Hark 时先填代理。'}</span>`;
 }
 
 function welcome(s: View): string {
@@ -35,7 +41,7 @@ function welcome(s: View): string {
 
 export function mount(root: HTMLElement, api: API) {
   const drafts = new Map<string, Draft>();
-  let state: View = { accounts: [], active: null, loading: true, error: '', notice: '', busy: {}, progress: {} };
+  let state: View = { accounts: [], active: null, loading: true, error: '', loadError: '', proxyUrl: '', notice: '', busy: {}, progress: {} };
   let view: Page = 'list';
   let chatFor: string | null = null;
   let infoFor: string | null = null;
@@ -274,7 +280,7 @@ export function mount(root: HTMLElement, api: API) {
       state.accounts.map((a) => [a.id, a.alias, a.email, a.legacy, a.expired,
         a.quota ? quotaSummaryText(a) : '', !!a.approval, lastMessageMs(a),
         a.messages.length, state.busy[a.id] || '']),
-      state.error && !state.accounts.length ? 'err' : '',
+      state.loadError, state.proxyUrl,
     ]);
     if (sig === listSig) return;
     listSig = sig;
@@ -286,8 +292,8 @@ export function mount(root: HTMLElement, api: API) {
       return;
     }
     if (!state.accounts.length) {
-      inner.innerHTML = state.error
-        ? '<div class="empty"><p>载入失败</p><button class="alt" data-cmd="reload">重新载入</button></div>'
+      inner.innerHTML = state.loadError
+        ? `<div class="empty"><p>载入失败</p><p class="empty-detail">${esc(state.loadError)}</p><button class="alt" data-cmd="reload">重新载入</button></div>`
         : welcome(state);
       return;
     }
@@ -663,7 +669,7 @@ export function mount(root: HTMLElement, api: API) {
   function renderInfo(a: Account) {
     const busy = state.busy[a.id];
     const sig = JSON.stringify([a.id, accountTitle(a), a.email, a.legacy, a.expired,
-      a.quota, busy || '', a.messages.length]);
+      a.quota, busy || '', a.messages.length, state.proxyUrl]);
     if (sig === infoSig) return;
     infoSig = sig;
     el('info-nav')!.innerHTML = `<div class="nav-row">
@@ -672,10 +678,15 @@ export function mount(root: HTMLElement, api: API) {
       <span class="nav-side nav-side-right"></span>
     </div>`;
     const spin = (action: string) => (busy === action ? '<span class="spinner"></span>' : '');
+    const network = `<div class="group"><div class="group-title">网络</div>
+           <div class="group-cells">
+             <button class="cell" data-cmd="proxy"><span class="cell-label">代理</span><span class="cell-value proxy-value">${esc(proxyLabel(state))}</span></button>
+           </div>
+           <p class="group-note">Hark 接口走此代理，留空为直连。修改立即生效，无需重启。</p></div>`;
     const actions = a.legacy
       ? `<div class="group"><div class="group-cells">
            <button class="cell" data-cmd="export"><span class="cell-label">导出对话</span></button>
-         </div></div>`
+         </div></div>${network}`
       : `<div class="group"><div class="group-title">额度</div>
            <div class="group-cells">${quotaCells(a)}</div></div>
          <div class="group"><div class="group-cells">
@@ -688,7 +699,7 @@ export function mount(root: HTMLElement, api: API) {
          <div class="group"><div class="group-cells">
            <button class="cell cell-danger" data-cmd="clear" ${disabled(busy)}><span class="cell-label">清空本地对话</span></button>
            <button class="cell cell-danger" data-cmd="delete" ${disabled(busy)}><span class="cell-label">移除账号</span></button>
-         </div></div>`;
+         </div></div>${network}`;
     el('info')!.innerHTML = `<div class="info-head">
         ${avatar(a, 'avatar-96')}
         <div class="info-name">${esc(accountTitle(a))}</div>
@@ -702,6 +713,12 @@ export function mount(root: HTMLElement, api: API) {
 
   function sheetHtml(): { title: string; body: string } {
     const a = target();
+    if (modal === 'proxy') return {
+      title: '网络代理',
+      body: `<p class="sheet-body-text">Hark 接口（登录、额度、对话）走此代理。当前网络连不上 Hark 时填入你的代理地址，留空为直连。修改立即生效。</p>
+        <input type="url" id="proxy-url" value="${esc(state.proxyUrl)}" placeholder="http://127.0.0.1:7890 或 socks5://127.0.0.1:1080" aria-label="代理地址" enterkeyhint="done" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button class="primary" data-cmd="save-proxy">保存</button>`,
+    };
     if (modal === 'add') return { title: '添加 Hark 账号', body: loginChoices(state, 'new') };
     if (!a) return { title: '', body: '' };
     switch (modal) {
@@ -773,8 +790,8 @@ export function mount(root: HTMLElement, api: API) {
       </section></div>`;
     sheetSig = modal + ':' + (modalTarget || '') + ':' + Object.values(state.busy).join(',');
     requestAnimationFrame(() => { if (modal) overlay.classList.add('open'); });
-    if (modal === 'rename') {
-      const input = el('alias') as HTMLInputElement | null;
+    if (modal === 'rename' || modal === 'proxy') {
+      const input = el(modal === 'rename' ? 'alias' : 'proxy-url') as HTMLInputElement | null;
       if (input) { input.focus(); input.select(); }
     }
   }
@@ -970,9 +987,10 @@ export function mount(root: HTMLElement, api: API) {
   root.addEventListener('keydown', (e) => {
     const input = e.target as HTMLElement;
     if (e.key !== 'Enter') return;
-    if (input.id === 'alias') {
+    if (input.id === 'alias' || input.id === 'proxy-url') {
       e.preventDefault();
-      const save = root.querySelector<HTMLElement>('[data-cmd="save-rename"]');
+      const save = root.querySelector<HTMLElement>(
+        input.id === 'alias' ? '[data-cmd="save-rename"]' : '[data-cmd="save-proxy"]');
       if (save) save.click();
     } else if (input.id === 'finder-query') {
       e.preventDefault();
@@ -1057,8 +1075,21 @@ export function mount(root: HTMLElement, api: API) {
         return;
       case 'reload': await api.reload(); return;
       case 'add': openSheet('add', null); return;
+      case 'proxy': openSheet('proxy', modalTarget); return;
+      case 'save-proxy': {
+        const input = el('proxy-url') as HTMLInputElement | null;
+        const url = input ? input.value.trim() : '';
+        if (await api.setProxy(url)) {
+          closeSheet();
+          listSig = '';
+          infoSig = '';
+          render(state);
+        }
+        return;
+      }
       case 'google':
-      case 'apple': {
+      case 'apple':
+      case 'email': {
         const loginId = modal === 'reauth' && modalTarget ? modalTarget : undefined;
         closeSheet();
         await api.login(cmd, loginId);

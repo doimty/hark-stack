@@ -56,6 +56,28 @@ describe('reload and notice surfacing', () => {
   });
 });
 
+describe('proxy setting and load error', () => {
+  it('loads the persisted proxy and applies changes immediately', async () => {
+    const h = await loaded({
+      get_proxy_url: () => 'http://127.0.0.1:7890/',
+      set_proxy_url: (args) => args.url || null,
+    }, [account()]);
+    expect(h.view().proxyUrl).toBe('http://127.0.0.1:7890/');
+    expect(await h.session.api.setProxy('socks5://127.0.0.1:1080')).toBe(true);
+    expect(h.view().proxyUrl).toBe('socks5://127.0.0.1:1080');
+    expect(await h.session.api.setProxy('')).toBe(true);
+    expect(h.view().proxyUrl).toBe('');
+  });
+
+  it('records the load failure cause separately from action errors', async () => {
+    const h = harness({
+      get_manager_state: () => { throw new Error('本地数据损坏，未覆盖原文件'); },
+    });
+    expect(await h.session.api.reload()).toBe(false);
+    expect(h.view().loadError).toContain('本地数据损坏');
+  });
+});
+
 describe('mutate busy state and progress gating', () => {
   it('marks busy, rejects a second job for the same account, then clears', async () => {
     let release!: (a: Account) => void;
