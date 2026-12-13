@@ -158,6 +158,7 @@ final class HarkAPI {
     func request(method: String, url: URL, headers: [String: String],
                  jsonBody: [String: Any]? = nil, rawBody: Data? = nil,
                  sink: CookieSink? = nil) async throws -> Response {
+        try Task.checkCancellation()
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = timeout
@@ -169,6 +170,7 @@ final class HarkAPI {
         } else if let rawBody {
             req.httpBody = rawBody
         }
+        try Task.checkCancellation()
         let (data, response) = try await session.data(for: req)
         guard let http = response as? HTTPURLResponse else {
             throw HarkError("响应异常")

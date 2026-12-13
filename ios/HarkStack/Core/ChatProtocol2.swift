@@ -180,6 +180,7 @@ extension ChatProtocol {
             }
 
             var uploaded: [[String: Any]] = []
+            if Task.isCancelled { return .unavailable("已停止") }
             if !attachments.isEmpty {
                 do {
                     uploaded = try await uploadAttachments(api: api, cookieHeader: cookieHeader,
@@ -204,6 +205,7 @@ extension ChatProtocol {
             if !uploaded.isEmpty { body["attachments"] = uploaded }
 
             let sendResp: HarkAPI.Response
+            if Task.isCancelled { return .unavailable("已停止") }
             do {
                 sendResp = try await api.request(
                     method: "POST", url: HarkAPI.url("/messages/send", query: [("cid", cid)]),
