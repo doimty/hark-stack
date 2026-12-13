@@ -1,0 +1,50 @@
+name: HarkStack
+options:
+  bundleIdPrefix: com.doimty
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  HarkStack:
+    type: application
+    platform: iOS
+    sources:
+      - path: HarkStack
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.doimty.harkstack
+        PRODUCT_NAME: HarkStack
+        INFOPLIST_FILE: HarkStack/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        ENABLE_BITCODE: "NO"
+  HarkStackTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: HarkStackTests
+    dependencies:
+      - target: HarkStack
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.doimty.harkstack.tests
+        GENERATE_INFOPLIST_FILE: "YES"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+schemes:
+  HarkStack:
+    build:
+      targets:
+        HarkStack: all
+        HarkStackTests: [test]
+    test:
+      targets:
+        - HarkStackTests

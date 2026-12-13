@@ -3,8 +3,8 @@
 Hark 专用的 iOS 多账号客户端：在多个 Hark 账号之间切换，查看每日 / 每月额度，原生收发对话。
 面向 **iOS 15.0+**，以 **iPhone 13 Pro Max / iOS 15.1.1（19B81）** 为实测目标。
 
-> 状态：**WIP**。前端构建与 Safari 15 兼容检查已通过；Rust、Swift 已在 CI（macOS runner）编译通过并产出未签名 IPA，单元测试在 CI 运行；尚未做真机验证。
-> 未完成项与已知风险见 [docs/HARK-IOS15-STATUS.md](docs/HARK-IOS15-STATUS.md)。
+> 状态：**WIP · UIKit 原生重写**（分支 `feat/uikit-rewrite`）。纯 Swift + UIKit（无 SwiftUI、无 WebView 套壳界面），UITableView cell 复用保证 iOS 15.1.1 流畅度；协议层自 Tauri/Rust 实现逐项移植（见 [docs/protocol-spec.md](docs/protocol-spec.md)），界面按 Telegram 设计系统（见 [docs/ui-spec.md](docs/ui-spec.md)）。CI（macOS runner）跑单元测试并产出未签名 IPA；尚未做真机验证。
+> 未完成项与已知风险见 [docs/HARK-IOS15-STATUS.md](docs/HARK-IOS15-STATUS.md)。Tauri 旧实现保留在仓库中作协议参考，CI 不再构建它。
 
 ## 为什么是专版
 
@@ -13,9 +13,9 @@ Hark 专用的 iOS 多账号客户端：在多个 Hark 账号之间切换，查�
 
 - Tauri 命令从 150 个收敛为 10 个，权限与 CSP 同步收紧。
 - 单一 Hark 协议实现，Rust 源码从约 87k 行降到约 3.3k 行。
-- 登录走 iOS 系统授权窗口（Google / Apple），会话存本机钥匙串，不进网页存储。
-- 邮箱登录走应用内网页（hark.com/login）：Hark 邮箱接口对非浏览器客户端要求 CAPTCHA，网页流程则无感通过；网页登录成功后抓取会话 Cookie 存入同一钥匙串路径。网页窗口走系统网络配置，不走应用内代理设置。
-- 网络代理可配置（登录页与账号信息页，http/https/socks5，留空直连，修改立即生效）：iOS 上 reqwest 读不到系统代理，当前网络连不上 Hark 时在此填写。登录/载入失败会显示真实原因（超时、连接失败、HTTP 状态），不再只报「请稍后重试」。
+- 登录走统一网页通道：应用内 WKWebView 打开 hark.com/login，邮箱 / Google / Apple 都在页面内完成（验证码在页面内过）；补全 Safari UA、注入 iOS 15 polyfill、JS 报错回传日志；成功以页面内 get-session 验证为准，再抓 Cookie 存本机钥匙串。原生 social-start + 系统授权窗口保留为兜底。
+- 网络走 URLSession，系统代理/VPN 自动生效（旧 Tauri 版 reqwest 禁代理导致登录发起失败）；可选应用内代理（http/https/socks5）覆盖。原生请求与登录网页使用同一 Safari UA。
+- 登录/载入失败显示真实原因（超时、连接/DNS 失败、HTTP 状态+服务端消息），不再只报「请稍后重试」。钥匙串在无签名构建下若缺 entitlement（-34018），自动回退沙盒文件存储（假设，待真机验证）。
 - 独立 bundle id（`com.doimty.harkstack`），与上游叠号可共存；旧版沙盒数据不可达，账号需重新登录。旧版 `accounts.json` 只读归档代码保留（同容器内存在该文件时只提取 Hark 元数据与单聊文本），手动导入入口待补。
 
 ## 功能
@@ -32,9 +32,8 @@ Hark 专用的 iOS 多账号客户端：在多个 Hark 账号之间切换，查�
 
 ## 构建
 
-- 前端：`npm ci && npm run build`（`tsc` + Vite + Safari 15 兼容检查）。
-- iOS：`.github/workflows/ios-build.yml`（macOS runner，产出未签名 IPA，并校验 `MinimumOSVersion` 与每个 Mach-O 的最低版本）。
-- 本地 macOS 构建：`bash scripts/build-ios-ipa.sh`，需要 Xcode、Rust、`xcodegen`。
+- iOS：`.github/workflows/ios-build.yml`（macOS runner，XcodeGen 生成工程，单元测试 + 未签名 IPA，并校验 `MinimumOSVersion` 与每个 Mach-O 的最低版本）。
+- 本地 macOS 构建：`bash scripts/build-uikit-ipa.sh`，需要 Xcode、`xcodegen`。工程定义在 `ios/project.yml`。
 
 ## 数据与隐私
 

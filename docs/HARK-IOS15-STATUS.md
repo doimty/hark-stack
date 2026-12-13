@@ -31,3 +31,19 @@
 - 协议假设 Hark 的 `/api/auth/get-session`、`/billing/summary`、`/messages/*` 接口在当前版本可用；接口变更会导致登录或额度失败。
 - 停止发送只取消本地等待，消息可能已送达 Hark；界面以「未知」状态呈现并可同步确认，避免重复发送。
 - 发布身份已独立：显示名 Hark Stack、bundle id `com.doimty.harkstack`、版本 0.1.0、产物 `hark-ios15-unsigned.ipa`，与上游叠号可共存、不会被其更新器误认。代价：旧版沙盒与钥匙串不可达，账号需重新登录；`accounts.json` 手动导入入口待补（只读归档代码保留，同容器有文件时仍生效）。
+
+## UIKit 重写（feat/uikit-rewrite，2026-12-14）
+
+作者决定放弃 Tauri/WebView 套壳，纯 Swift + UIKit 重写（要最流畅）：
+UITableView cell 复用、TG 风格聊天列表（54pt 渐变头像、置顶/静音/未读徽标、
+左滑置顶/静音/改名/导出/移除）与气泡（17pt 圆角、分组内角 6、组尾尾巴、
+时间+双勾在气泡内、日期 pill、审批 inline 按钮+稍后处理）。
+协议层自 Rust 实现移植：app.hark.com 接口、social-start/expo 代理/redeem
+保留为兜底；主登录通道改为统一 WKWebView（hark.com/login，邮箱/Google/Apple
+同页，补全 Safari UA、iOS 15 polyfill 文档起始注入主框架、JS 报错回传、
+window.open 弹窗处理、get-session 成功判定、WKHTTPCookieStore 抓 Cookie、
+钥匙串+双写系统 Cookie 仓）。URLSession 走系统代理/VPN，可选应用内代理覆盖。
+发送 pending 落盘+稳定 idempotencyKey+同步补回+unknown 状态、审批放弃、
+Cookie Set-Cookie 合并续期、轮询状态分类退避均与旧版一致。
+图片媒体保留远程 URL 由 UI 带会话 Cookie 加载（旧版内联 data URL，未移植）。
+真机行为未验证（登录、钥匙串 entitlement、Google 网页登录是否被拦、键盘/观感）。

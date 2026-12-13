@@ -1,0 +1,250 @@
+import XCTest
+@testable import HarkStack
+
+final class CookieJarTests: XCTestCase {
+    let now: Int64 = 1_700_000_000
+
+    private func stored() -> String {
+        """
+        [{"name":"__Secure-better-auth.session_token","value":"old.sig","domain":".app.hark.com","path":"/","secure":true,"httpOnly":true,"sameSite":"lax","expirationDate":\(now + 1000)},
+         {"name":"other","value":"keep","domain":"app.hark.com","path":"/","secure":true,"httpOnly":false}]
+        """
+    }
+
+    func testCallbackBoundToNonce() {
+        let base = "hark-desktop://sign-in?code=sample&nonce=test"
+        XCTAssertNotNil(CookieJar.parseCallback(base, expectedNonce: "test"))
+        XCTAssertNil(CookieJar.parseCallback(base, expectedNonce: "other"))
+        for bad in ["&nonce=test", "&error=cancelled", "&code=duplicate", "&cookie=x"] {
+            XCTAssertNil(CookieJar.parseCallback(base + bad, expectedNonce: "test"))
+        }
+        XCTAssertNil(CookieJar.parseCallback(
+            "hark-desktop://other?code=sample&nonce=test", expectedNonce: "test"))
+    }
+
+    func testRenewalReplacesByNameDomainPath() {
+        let merged = CookieJar.mergeCookies(
+            existingRaw: stored(),
+            setCookieLines: ["__Secure-better-auth.session_token=new.sig; Domain=.app.hark.com; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax"],
+            nowSecs: now)
+        XCTAssertNotNil(merged)
+        let header = CookieJar.authorizedHeader(raw: merged!, now: Double(now))
+        XCTAssertTrue(header?.contains("__Secure-better-auth.session_token=new.sig") ?? false)
+        XCTAssertTrue(header?.contains("other=keep") ?? false)
+    }
+
+    func testIdenticalRenewalIsNotAChange() {
+        let line = "__Secure-better-auth.session_token=old.sig; Domain=.app.hark.com; Path=/; Max-Age=1000; Secure; HttpOnly; SameSite=lax"
+        XCTAssertNil(CookieJar.mergeCookies(existingRaw: stored(),
+                                            setCookieLines: [line], nowSecs: now))
+        XCTAssertNil(CookieJar.mergeCookies(existingRaw: stored(),
+                                            setCookieLines: [], nowSecs: now))
+    }
+
+    func testMaxAgeZeroAndPastExpiresDelete() {
+        let merged = CookieJar.mergeCookies(
+            existingRaw: stored(),
+            setCookieLines: ["__Secure-better-auth.session_token=; Domain=.app.hark.com; Path=/; Max-Age=0"],
+            nowSecs: now)
+        XCTAssertNotNil(merged)
+        XCTAssertFalse(merged!.contains("session_token"))
+        let merged2 = CookieJar.mergeCookies(
+            existingRaw: stored(),
+            setCookieLines: ["other=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"],
+            nowSecs: now)
+        XCTAssertNotNil(merged2)
+        XCTAssertFalse(merged2!.contains("\"other\""))
+    }
+
+    func testForeignDomainAndOddPathNeverStored() {
+        XCTAssertNil(CookieJar.mergeCookies(
+            existingRaw: stored(),
+            setCookieLines: [
+                "evil=1; Domain=example.com; Path=/",
+                "evil2=1; Domain=app.hark.com; Path=/admin",
+                "bad name=1; Domain=app.hark.com; Path=/",
+            ], nowSecs: now))
+    }
+
+    func testAuthorizedHeaderFilters() {
+        let raw = """
+        [{"name":"expired","value":"x","domain":".app.hark.com","path":"/","secure":true,"httpOnly":true,"expirationDate":\(now - 1)},
+         {"name":"foreign","value":"x","domain":".example.com","path":"/","secure":true,"httpOnly":true},
+         {"name":"oddpath","value":"x","domain":".app.hark.com","path":"/admin","secure":true,"httpOnly":true},
+         {"name":"good","value":"y","domain":"app.hark.com","path":"/api","secure":true,"httpOnly":true,"expirationDate":\(now + 100)}]
+        """
+        XCTAssertEqual(CookieJar.authorizedHeader(raw: raw, now: Double(now)), "good=y")
+        XCTAssertNil(CookieJar.authorizedHeader(raw: "[]", now: Double(now)))
+        XCTAssertNil(CookieJar.authorizedHeader(raw: "not json", now: Double(now)))
+    }
+
+    func testHTTPDateFormats() {
+        XCTAssertEqual(CookieJar.parseHTTPDateSecs("Wed, 21 Oct 2015 07:28:00 GMT"), 1_445_412_480)
+        XCTAssertEqual(CookieJar.parseHTTPDateSecs("Wednesday, 21-Oct-15 07:28:00 GMT"), 1_445_412_480)
+        XCTAssertEqual(CookieJar.parseHTTPDateSecs("Wed Oct 21 07:28:00 2015"), 1_445_412_480)
+        XCTAssertNil(CookieJar.parseHTTPDateSecs("garbage"))
+    }
+
+    func testSetCookieHeaderSplit() {
+        let raw = "a=1; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Path=/, b=2; Path=/"
+        let parts = HarkAPI.CookieSink.splitSetCookieHeader(raw)
+        XCTAssertEqual(parts.count, 2)
+        XCTAssertTrue(parts[0].hasPrefix("a=1"))
+        XCTAssertTrue(parts[1].hasPrefix("b=2"))
+    }
+}
+
+final class MessageMergeTests: XCTestCase {
+    private func server(_ id: String, _ role: String, _ content: String) -> ServerChatMessage {
+        ServerChatMessage(serverId: id, role: role, content: content, media: [])
+    }
+
+    func testSnapshotMergeAppendsMarksNeverDuplicates() {
+        var messages: [ChatMessage] = [
+            ChatMessage(role: "user", content: "旧问题", createdAtMs: 1, media: [],
+                        clientId: nil, state: nil, serverId: nil, retryText: nil),
+            .assistant(content: "旧回复"),
+            .pendingUser(clientId: "c1", content: "新问题\n[附件：a.png]", retryText: "新问题"),
+        ]
+        MessageMerge.setMessageState(&messages, clientId: "c1", state: .unknown)
+        let snapshot = [server("s1", "user", "旧问题"), server("s2", "assistant", "旧回复"),
+                        server("s3", "user", "新问题"), server("s4", "assistant", "新回复")]
+        XCTAssertEqual(MessageMerge.mergeServerSnapshot(&messages, snapshot: snapshot), 1)
+        XCTAssertEqual(messages.count, 4)
+        XCTAssertEqual(messages[1].serverId, "s2")
+        XCTAssertEqual(messages[2].state, .synced)
+        XCTAssertEqual(messages[2].serverId, "s3")
+        XCTAssertEqual(messages[3].content, "新回复")
+        XCTAssertEqual(MessageMerge.mergeServerSnapshot(&messages, snapshot: snapshot), 0)
+        XCTAssertEqual(messages.count, 4)
+    }
+
+    func testIdenticalTextsPairOldestFirst() {
+        var messages: [ChatMessage] = [
+            ChatMessage(role: "user", content: "hi", createdAtMs: 1, media: [],
+                        clientId: nil, state: nil, serverId: nil, retryText: nil),
+            .pendingUser(clientId: "c1", content: "hi", retryText: "hi"),
+        ]
+        MessageMerge.mergeServerSnapshot(&messages, snapshot: [server("s1", "user", "hi")])
+        XCTAssertEqual(messages[1].state, .pending)
+        MessageMerge.mergeServerSnapshot(&messages, snapshot: [
+            server("s1", "user", "hi"), server("s2", "user", "hi")])
+        XCTAssertEqual(messages[1].state, .synced)
+        XCTAssertEqual(messages[1].serverId, "s2")
+    }
+
+    func testFailedNeverResurrected() {
+        var messages: [ChatMessage] = [.pendingUser(clientId: "c1", content: "hi", retryText: "hi")]
+        MessageMerge.setMessageState(&messages, clientId: "c1", state: .failed)
+        MessageMerge.mergeServerSnapshot(&messages, snapshot: [server("s1", "user", "hi")])
+        XCTAssertEqual(messages[0].state, .failed)
+    }
+
+    func testRetryAndDiscardSelection() throws {
+        var messages: [ChatMessage] = [
+            .pendingUser(clientId: "a", content: "one", retryText: "one"),
+            .pendingUser(clientId: "b", content: "two", retryText: "two"),
+            .assistant(content: "reply"),
+        ]
+        MessageMerge.setMessageState(&messages, clientId: "a", state: .failed)
+        MessageMerge.setMessageState(&messages, clientId: "b", state: .synced)
+        XCTAssertNoThrow(try MessageMerge.findRetryable(messages, clientId: "a"))
+        XCTAssertThrowsError(try MessageMerge.findRetryable(messages, clientId: "b"))
+        XCTAssertThrowsError(try MessageMerge.findRetryable(messages, clientId: "missing"))
+        XCTAssertThrowsError(try MessageMerge.discardMessage(&messages, clientId: "b"))
+        try MessageMerge.discardMessage(&messages, clientId: "a")
+        XCTAssertEqual(messages.count, 2)
+        MessageMerge.setMessageState(&messages, clientId: "b", state: .sent)
+        XCTAssertThrowsError(try MessageMerge.findRetryable(messages, clientId: "b"))
+        XCTAssertThrowsError(try MessageMerge.discardMessage(&messages, clientId: "b"))
+        MessageMerge.transitionUserState(&messages, from: .sent, to: .unknown)
+        XCTAssertNoThrow(try MessageMerge.findRetryable(messages, clientId: "b"))
+        XCTAssertEqual(MessageMerge.stripAttachmentLabels("看图\n[附件：a.png]\n[附件：b.pdf]"), "看图")
+        XCTAssertEqual(MessageMerge.stripAttachmentLabels("\n[附件：a.png]"), "")
+        XCTAssertEqual(MessageMerge.stripAttachmentLabels("纯文本"), "纯文本")
+    }
+
+    func testIdempotencyKeyIsClientId() {
+        let message = ChatMessage.pendingUser(clientId: "key-123", content: "hi", retryText: "hi")
+        XCTAssertEqual(message.clientId, "key-123")
+        XCTAssertEqual(message.state, .pending)
+    }
+}
+
+final class ProtocolParsingTests: XCTestCase {
+    func testPKCEShape() {
+        let pkce = HarkPKCE.generate()
+        XCTAssertEqual(pkce.verifier.count, 43)
+        XCTAssertTrue(pkce.nonce.hasPrefix("pkce."))
+        XCTAssertEqual(pkce.nonce.count, 48)
+        let pkce2 = HarkPKCE.generate()
+        XCTAssertNotEqual(pkce.verifier, pkce2.verifier)
+    }
+
+    func testParseCid() {
+        XCTAssertEqual(ChatProtocol.parseCid(fromThreadUrl: "https://app.hark.com/chat/abc123"), "abc123")
+        XCTAssertEqual(ChatProtocol.parseCid(fromThreadUrl: "https://app.hark.com/chat?cid=xyz"), "xyz")
+        XCTAssertNil(ChatProtocol.parseCid(fromThreadUrl: "https://app.hark.com/chat/main"))
+        XCTAssertEqual(ChatProtocol.parseCid(fromThreadUrl: "plaincid"), "plaincid")
+        XCTAssertNil(ChatProtocol.parseCid(fromThreadUrl: ""))
+    }
+
+    func testPollClassificationAndBackoff() {
+        XCTAssertEqual(ChatProtocol.pollBackoff(attempt: 0, jitterMs: 0), 1)
+        XCTAssertEqual(ChatProtocol.pollBackoff(attempt: 1, jitterMs: 0), 2)
+        XCTAssertEqual(ChatProtocol.pollBackoff(attempt: 10, jitterMs: 250), 8)
+        XCTAssertEqual(ChatProtocol.rateLimitDelay(retryAfter: 0, attempt: 0, jitterMs: 0), 0.5)
+        XCTAssertEqual(ChatProtocol.rateLimitDelay(retryAfter: 120, attempt: 0, jitterMs: 0), 30)
+        XCTAssertEqual(ChatProtocol.parseRetryAfter("45", nowSecs: 0), 45)
+    }
+
+    func testBillingParseDailyMonthly() {
+        let node: [String: Any] = [
+            "plan": ["name": "Hark Pro"],
+            "meters": ["harkTokens": [
+                "dailyLimit": 100, "dailyUsed": 42,
+                "poolLimit": 1000, "poolUsed": 180,
+            ]],
+        ]
+        let parsed = AccountStatusService.parseBillingSummary(node)
+        XCTAssertNotNil(parsed)
+        XCTAssertEqual(parsed?.2.planLabel, "Pro · 每日")
+        XCTAssertEqual(parsed?.2.planUsedPercent, 42)
+        XCTAssertEqual(parsed?.2.extraUsedPercent, 18)
+        XCTAssertEqual(parsed?.1, 58)
+    }
+
+    func testApprovalExtraction() {
+        let frame: [String: Any] = [
+            "userInputRequest": [
+                "requestId": "req-1",
+                "prompt": "允许执行？",
+                "choices": ["允许", "拒绝"],
+            ],
+        ]
+        let req = FrameEngine.extractPendingApproval(frame, cid: "cid1", ignoredRequestIds: [])
+        XCTAssertEqual(req?.approvalId, "req-1")
+        XCTAssertEqual(req?.summary, "允许执行？")
+        XCTAssertEqual(req?.options.count, 2)
+        XCTAssertNil(FrameEngine.extractPendingApproval(
+            frame, cid: "cid1", ignoredRequestIds: ["req-1"]))
+    }
+
+    func testAvatarGradientIndexStable() {
+        let idx = Theme.avatarGradientIndex(id: "test-account-id")
+        XCTAssertTrue((0..<7).contains(idx))
+        XCTAssertEqual(idx, Theme.avatarGradientIndex(id: "test-account-id"))
+    }
+
+    func testQuotaSummary() {
+        var quota = QuotaDetail()
+        quota.planLabel = "每日"
+        quota.planValue = "已使用 42%"
+        quota.planUsedPercent = 42
+        quota.extraLabel = "每月"
+        quota.extraValue = "已使用 18%"
+        quota.extraUsedPercent = 18
+        XCTAssertEqual(Format.quotaSummary(quota), "每日剩 58% · 每月剩 82%")
+        XCTAssertEqual(Format.minRemaining(quota), 58)
+    }
+}
