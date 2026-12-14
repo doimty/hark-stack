@@ -8,7 +8,8 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     private let store: AccountStore
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let searchController = UISearchController(searchResultsController: nil)
-    private var query = ""
+    private var rows = AccountRows()
+    private var selectionID: String?
     private var loginBusy = false
     private let busyLabel = UILabel()
     private lazy var busyTitleView: UIView = {
@@ -49,7 +50,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         tableView.dataSource = self
         tableView.delegate = self
         tableView.register(AccountCell.self, forCellReuseIdentifier: "account")
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "plain")
+        tableView.register(AccountRowCell.self, forCellReuseIdentifier: "plain")
         tableView.separatorInset = UIEdgeInsets(top: 0, left: 76, bottom: 0, right: 0)
         tableView.separatorColor = Theme.sep
         tableView.backgroundColor = Theme.bg
@@ -92,36 +93,22 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
 
     @objc private func storeChanged() { reload() }
 
-    private var accounts: [Account] {
-        let all = store.accounts.sorted {
-            if $0.pinned != $1.pinned { return $0.pinned }
-            let lt = $0.messages.map(\.createdAtMs).max() ?? 0
-            let rt = $1.messages.map(\.createdAtMs).max() ?? 0
-            return lt > rt
-        }
-        if query.isEmpty { return all }
-        return all.filter {
-            Format.accountTitle($0).localizedCaseInsensitiveContains(query)
-                || $0.email.localizedCaseInsensitiveContains(query)
-        }
-    }
-
-    private var legacy: [AccountStore.LegacyAccount] {
-        if query.isEmpty { return store.legacyAccounts }
-        return store.legacyAccounts.filter { $0.alias.localizedCaseInsensitiveContains(query) }
+    private func refreshRows() {
+        rows = AccountRows(accounts: store.accounts, legacy: store.legacyAccounts,
+                           query: searchController.searchBar.text ?? "")
+        tableView.reloadData()
     }
 
     private func reload() {
-        let hasAccounts = !store.accounts.isEmpty || !store.legacyAccounts.isEmpty
-        navigationItem.rightBarButtonItem?.isEnabled = hasAccounts
-        navigationItem.searchController = hasAccounts ? searchController : nil
-        if store.accounts.isEmpty && store.legacyAccounts.isEmpty {
+        refreshRows()
+        navigationItem.rightBarButtonItem?.isEnabled = rows.hasAccounts
+        navigationItem.searchController = rows.hasAccounts ? searchController : nil
+        if !rows.hasAccounts {
             showWelcome()
         } else {
             welcomeView?.removeFromSuperview()
             welcomeView = nil
             tableView.isHidden = false
-            tableView.reloadData()
         }
         updateTitle()
     }
@@ -363,23 +350,15 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     // MARK: search
 
     func updateSearchResults(for searchController: UISearchController) {
-        query = searchController.searchBar.text ?? ""
-        tableView.reloadData()
+        refreshRows()
     }
 
     // MARK: table
 
-    func numberOfSections(in tableView: UITableView) -> Int {
-        legacy.isEmpty ? 1 : 2
-    }
+    func numberOfSections(in tableView: UITableView) -> Int { rows.sectionCount }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if section == 0 {
-            if accounts.isEmpty && !query.isEmpty { return 1 }
-            if accounts.isEmpty && !legacy.isEmpty { return 1 } // 登录 Hark button row
-            return accounts.count
-        }
-        return legacy.count
+        rows.count(in: section)
     }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
@@ -387,55 +366,59 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        if indexPath.section == 0 {
-            if accounts.isEmpty && !query.isEmpty {
-                let cell = tableView.dequeueReusableCell(withIdentifier: "plain", for: indexPath)
-                cell.textLabel?.text = "没有匹配的账号"
-                cell.textLabel?.textColor = Theme.text2
-                cell.textLabel?.textAlignment = .center
-                cell.selectionStyle = .none
-                return cell
-            }
-            if accounts.isEmpty && !legacy.isEmpty {
-                let cell = tableView.dequeueReusableCell(withIdentifier: "plain", for: indexPath)
-                cell.textLabel?.text = "登录 Hark"
-                cell.textLabel?.textColor = Theme.accent
-                cell.textLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
-                cell.textLabel?.textAlignment = .center
-                return cell
-            }
-            let account = accounts[indexPath.row]
+        guard let row = rows[indexPath] else { return UITableViewCell() }
+        switch row {
+        case .account(let account):
             let cell = tableView.dequeueReusableCell(withIdentifier: "account", for: indexPath) as! AccountCell
-            cell.configure(account: account,
-                           busy: ChatService.shared.busyAction(accountId: account.id))
+            cell.targetID = row.targetID
+            cell.configure(account: account, busy: ChatService.shared.busyAction(accountId: account.id))
             return cell
+        case .archive(let item):
+            let cell = tableView.dequeueReusableCell(withIdentifier: "account", for: indexPath) as! AccountCell
+            cell.targetID = row.targetID
+            cell.configureLegacy(item)
+            return cell
+        case .login, .noMatches:
+            let cell = tableView.dequeueReusableCell(withIdentifier: "plain", for: indexPath) as! AccountRowCell
+            cell.targetID = row.targetID
+            let login = row.targetID != nil
+            cell.textLabel?.text = login ? "登录 Hark" : "没有匹配的账号"
+            cell.textLabel?.textColor = login ? Theme.accent : Theme.text2
+            cell.textLabel?.font = .systemFont(ofSize: 17, weight: login ? .semibold : .regular)
+            cell.textLabel?.textAlignment = .center
+            cell.selectionStyle = login ? .default : .none
+            return cell
+        default: return UITableViewCell()
         }
-        let legacyAccount = legacy[indexPath.row]
-        let cell = tableView.dequeueReusableCell(withIdentifier: "account", for: indexPath) as! AccountCell
-        cell.configureLegacy(legacyAccount)
-        return cell
+    }
+
+    func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        selectionID = (tableView.cellForRow(at: indexPath) as? AccountRowCell)?.targetID
+        return selectionID == nil ? nil : indexPath
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let id = selectionID
+        selectionID = nil
         tableView.deselectRow(at: indexPath, animated: true)
-        if indexPath.section == 0 {
-            if accounts.isEmpty {
-                if query.isEmpty { addTapped() }
-                return
-            }
-            openChat(accountId: accounts[indexPath.row].id)
-        } else {
-            let chat = ChatViewController(store: store, legacyAccount: legacy[indexPath.row])
+        guard let row = rows.target(at: indexPath, matching: id, in: store) else { return }
+        switch row {
+        case .login: addTapped()
+        case .account(let account): openChat(accountId: account.id)
+        case .archive(let item):
+            let chat = ChatViewController(store: store, legacyAccount: item)
             chat.hidesBottomBarWhenPushed = true
             navigationController?.pushViewController(chat, animated: true)
+        default: return
         }
     }
 
     func tableView(_ tableView: UITableView,
                    trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath)
         -> UISwipeActionsConfiguration? {
-        if indexPath.section == 1 {
-            let legacyAccount = legacy[indexPath.row]
+        let id = (tableView.cellForRow(at: indexPath) as? AccountRowCell)?.targetID
+        guard let row = rows.target(at: indexPath, matching: id, in: store) else { return nil }
+        if case .archive(let legacyAccount) = row {
             let export = UIContextualAction(style: .normal, title: "导出") { [weak self] _, _, done in
                 self?.showExport(title: legacyAccount.alias, messages: legacyAccount.messages)
                 done(true)
@@ -444,8 +427,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
             export.image = UIImage(systemName: "square.and.arrow.down")
             return UISwipeActionsConfiguration(actions: [export])
         }
-        guard indexPath.row < accounts.count else { return nil }
-        let account = accounts[indexPath.row]
+        guard case .account(let account) = row else { return nil }
         let delete = UIContextualAction(style: .destructive, title: "移除") { [weak self] _, _, done in
             self?.confirmRemove(account: account)
             done(true)
@@ -573,7 +555,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
 }
 
 /// TG chat-list row.
-final class AccountCell: UITableViewCell {
+final class AccountCell: AccountRowCell {
     private let avatar = AvatarView()
     private let nameLabel = UILabel()
     private let timeLabel = UILabel()

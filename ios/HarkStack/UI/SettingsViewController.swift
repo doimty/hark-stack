@@ -20,7 +20,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         tableView.dataSource = self
         tableView.delegate = self
         tableView.backgroundColor = Theme.bgGrouped
-        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
+        tableView.register(AccountRowCell.self, forCellReuseIdentifier: "cell")
         view.addSubview(tableView)
         tableView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -32,55 +32,59 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         NotificationCenter.default.addObserver(
             self, selector: #selector(storeChanged),
             name: AccountStore.didChangeNotification, object: nil)
+        storeChanged()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        storeChanged()
+    }
+
+    private var rows = AccountRows(settings: [], legacy: [])
+    private var selectionID: String?
+
+    @objc private func storeChanged() {
+        rows = AccountRows(settings: store.accounts, legacy: store.legacyAccounts)
         tableView.reloadData()
     }
 
-    @objc private func storeChanged() { tableView.reloadData() }
-
-    private var accounts: [Account] { store.accounts }
-    private var legacy: [AccountStore.LegacyAccount] { store.legacyAccounts }
-
-    func numberOfSections(in tableView: UITableView) -> Int { 2 }
+    func numberOfSections(in tableView: UITableView) -> Int { rows.sectionCount }
 
     func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         section == 0 ? "账号" : nil
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        if section == 1 { return 1 }
-        let count = accounts.count + legacy.count
-        return count == 0 ? 1 : count
+        rows.count(in: section)
     }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+        guard let row = rows[indexPath] else { return UITableViewCell() }
+        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath) as! AccountRowCell
+        cell.targetID = row.targetID
         var config = cell.defaultContentConfiguration()
         cell.accessoryType = .disclosureIndicator
-        if indexPath.section == 1 {
+        switch row {
+        case .about:
             config.text = "关于 Hark Stack"
             config.secondaryText = "版本 0.1.0"
             cell.accessoryType = .none
             cell.selectionStyle = .none
-        } else if accounts.isEmpty && legacy.isEmpty {
+        case .empty:
             config.text = "尚未登录账号"
             config.secondaryText = "在「对话」页添加账号"
             cell.accessoryType = .none
             cell.selectionStyle = .none
-        } else if indexPath.row < accounts.count {
-            let account = accounts[indexPath.row]
+        case .account(let account):
             config.text = Format.accountTitle(account)
             config.secondaryText = account.expired ? "登录已过期"
                 : (Format.quotaSummary(account.quota) ?? account.email)
             cell.selectionStyle = .default
-        } else {
-            let item = legacy[indexPath.row - accounts.count]
+        case .archive(let item):
             config.text = item.alias
             config.secondaryText = "旧版只读"
             cell.selectionStyle = .default
+        default: return UITableViewCell()
         }
         config.textProperties.color = Theme.text
         config.secondaryTextProperties.color = Theme.text2
@@ -88,18 +92,23 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         return cell
     }
 
+    func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+        selectionID = (tableView.cellForRow(at: indexPath) as? AccountRowCell)?.targetID
+        return selectionID == nil ? nil : indexPath
+    }
+
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let id = selectionID
+        selectionID = nil
         tableView.deselectRow(at: indexPath, animated: true)
-        guard indexPath.section == 0 else { return }
+        guard let row = rows.target(at: indexPath, matching: id, in: store) else { return }
         let info: InfoViewController
-        if indexPath.row < accounts.count {
-            info = InfoViewController(store: store, accountId: accounts[indexPath.row].id,
-                                      legacyAccount: nil)
-        } else if indexPath.row - accounts.count < legacy.count {
-            info = InfoViewController(store: store, accountId: nil,
-                                      legacyAccount: legacy[indexPath.row - accounts.count])
-        } else {
-            return
+        switch row {
+        case .account(let account):
+            info = InfoViewController(store: store, accountId: account.id, legacyAccount: nil)
+        case .archive(let item):
+            info = InfoViewController(store: store, accountId: nil, legacyAccount: item)
+        default: return
         }
         info.hidesBottomBarWhenPushed = true
         navigationController?.pushViewController(info, animated: true)
