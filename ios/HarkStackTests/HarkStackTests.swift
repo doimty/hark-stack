@@ -286,6 +286,7 @@ final class ReliabilityTests: XCTestCase {
                 { try service.discardMessage(accountId: account.id, clientId: "pending") },
                 { try service.abandonApproval(accountId: account.id) },
                 { try service.clearChat(accountId: account.id) },
+                { try service.renameAccount(accountId: account.id, alias: "新备注") },
                 {
                     _ = try service.removeAccount(accountId: account.id) { _ in
                         XCTFail("busy account must not start cleanup")
@@ -307,6 +308,84 @@ final class ReliabilityTests: XCTestCase {
             } catch is CancellationError {}
             XCTAssertFalse(service.anyBusy)
         }
+    }
+
+    func testPreferencesReportWriteFailureAndRetryWithoutLosingChanges() throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("hark-v1.json")
+        let original = try Data(contentsOf: file)
+        let blocked = dir.appendingPathComponent("hark-v1.tmp")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: blocked.appendingPathComponent("marker"))
+        let changes: [AccountPreference] = [.pinned(false), .muted(false)]
+        let failure = "保存失败，请检查剩余空间后重试"
+        for change in changes {
+            var errors: [String] = []
+            XCTAssertFalse(change.save(id: account.id, in: store) { errors.append($0) })
+            XCTAssertEqual(errors, [failure])
+        }
+        XCTAssertThrowsError(try service.renameAccount(accountId: account.id, alias: "工作")) {
+            XCTAssertEqual(($0 as? AccountStore.StoreError)?.message, failure)
+        }
+        XCTAssertFalse(service.anyBusy)
+        XCTAssertEqual(store.account(id: account.id), account)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+
+        try FileManager.default.removeItem(at: blocked)
+        try service.renameAccount(accountId: account.id, alias: " 工作 \n")
+        // An intervening update and a repeat tap must not be overwritten or inverted.
+        try store.update(id: account.id) { $0.unreadCount = 7 }
+        for change in changes {
+            for _ in 0..<2 {
+                XCTAssertTrue(change.save(id: account.id, in: store) { XCTFail($0) })
+            }
+        }
+        var expected = account
+        expected.alias = "工作"
+        expected.unreadCount = 7
+        expected.pinned = false
+        expected.muted = false
+        XCTAssertEqual(store.account(id: account.id), expected)
+        XCTAssertEqual(AccountStore(directory: dir).account(id: account.id), expected)
+    }
+
+    func testRenameRejectsBlanksAndOverLimitWithoutWriting() throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("hark-v1.json")
+        let original = try Data(contentsOf: file)
+        let boundary = String(repeating: "🙂", count: 48)
+        for invalid in ["\n \t", boundary + "字"] {
+            XCTAssertThrowsError(try service.renameAccount(accountId: account.id, alias: invalid)) {
+                XCTAssertEqual(($0 as? HarkError)?.message, "请输入 1 至 48 个字符")
+            }
+            XCTAssertEqual(try Data(contentsOf: file), original)
+            XCTAssertEqual(store.account(id: account.id), account)
+            XCTAssertFalse(service.anyBusy)
+        }
+        try service.renameAccount(accountId: account.id, alias: " \(boundary) ")
+        XCTAssertEqual(AccountStore(directory: dir).account(id: account.id)?.alias, boundary)
+        XCTAssertFalse(service.anyBusy)
+    }
+
+    func testStalePreferencesReportRetiredAccountAndPreservePendingDeletion() throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try store.retire(id: account.id)
+        let file = dir.appendingPathComponent("hark-v1.json")
+        let retired = try Data(contentsOf: file)
+        for change in [AccountPreference.pinned(false), .muted(false)] {
+            var errors: [String] = []
+            XCTAssertFalse(change.save(id: account.id, in: store) { errors.append($0) })
+            XCTAssertEqual(errors, ["账号已经移除"])
+        }
+        XCTAssertThrowsError(try service.renameAccount(accountId: account.id, alias: "工作")) {
+            XCTAssertEqual(($0 as? AccountStore.StoreError)?.message, "账号已经移除")
+        }
+        XCTAssertFalse(service.anyBusy)
+        XCTAssertEqual(store.pendingDeletions, [account.id])
+        XCTAssertEqual(try Data(contentsOf: file), retired)
     }
 
     func testRemovalKeepsSlotThroughCleanupWithoutBlockingAnotherAccount() async throws {

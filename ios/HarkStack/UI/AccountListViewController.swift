@@ -452,14 +452,18 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         }
         delete.image = UIImage(systemName: "trash")
         let mute = UIContextualAction(style: .normal, title: account.muted ? "取消静音" : "静音") { [weak self] _, _, done in
-            try? self?.store.update(id: account.id) { $0.muted.toggle() }
-            done(true)
+            guard let self else { done(false); return }
+            done(AccountPreference.muted(!account.muted).save(id: account.id, in: self.store) {
+                Toast.show($0, isError: true, in: self.view)
+            })
         }
         mute.backgroundColor = Theme.badgeMuted
         mute.image = UIImage(systemName: account.muted ? "speaker.wave.2" : "speaker.slash")
         let pin = UIContextualAction(style: .normal, title: account.pinned ? "取消置顶" : "置顶") { [weak self] _, _, done in
-            try? self?.store.update(id: account.id) { $0.pinned.toggle() }
-            done(true)
+            guard let self else { done(false); return }
+            done(AccountPreference.pinned(!account.pinned).save(id: account.id, in: self.store) {
+                Toast.show($0, isError: true, in: self.view)
+            })
         }
         pin.backgroundColor = Theme.ok
         pin.image = UIImage(systemName: account.pinned ? "pin.slash" : "pin")
@@ -495,14 +499,14 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         field.leftViewMode = .always
         field.heightAnchor.constraint(equalToConstant: 48).isActive = true
         sheet.setContent(field)
-        sheet.addAction(title: "保存", style: .strong) { [weak self, weak sheet] in
-            let alias = (field.text ?? "").trimmingCharacters(in: .whitespaces)
-            if alias.isEmpty || alias.count > 48 {
-                Toast.show("请输入 1 至 48 个字符", isError: true, in: host.view)
-                return
+        sheet.addAction(title: "保存", style: .strong) { [weak sheet] in
+            guard let sheet else { return }
+            do {
+                try ChatService.shared.renameAccount(accountId: account.id, alias: field.text ?? "")
+                sheet.dismiss(animated: true)
+            } catch {
+                Toast.show(String(describing: error), isError: true, in: sheet.view)
             }
-            try? self?.store.update(id: account.id) { $0.alias = alias }
-            sheet?.dismiss(animated: true)
         }
         host.present(sheet, animated: true)
     }
@@ -757,6 +761,27 @@ extension UIViewController {
             .compactMap { ($0 as? UINavigationController)?.viewControllers.first
                 as? AccountListViewController }
             .first
+    }
+}
+
+/// A swipe requests the state shown by its label, even if the row was
+/// refreshed after the action was created. Only update that one field.
+enum AccountPreference {
+    case pinned(Bool), muted(Bool)
+
+    func save(id: String, in store: AccountStore, onError: (String) -> Void) -> Bool {
+        do {
+            try store.update(id: id) { account in
+                switch self {
+                case .pinned(let value): account.pinned = value
+                case .muted(let value): account.muted = value
+                }
+            }
+            return true
+        } catch {
+            onError(String(describing: error))
+            return false
+        }
     }
 }
 

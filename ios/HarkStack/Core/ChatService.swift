@@ -387,6 +387,14 @@ final class ChatService {
         }
     }
 
+    func renameAccount(accountId: String, alias: String) throws {
+        let name = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (1...48).contains(name.count) else { throw HarkError("请输入 1 至 48 个字符") }
+        try editAccount(accountId) {
+            try store.update(id: accountId) { $0.alias = name }
+        }
+    }
+
     enum RemovalResult: Equatable {
         case removed, cleanupPending
     }
