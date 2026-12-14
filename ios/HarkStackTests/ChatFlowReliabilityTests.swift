@@ -33,6 +33,121 @@ final class ChatFlowReliabilityTests: XCTestCase {
         return deps
     }
 
+    private func blockWrites(_ dir: URL) throws -> URL {
+        let blocked = dir.appendingPathComponent("hark-v1.tmp")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: blocked.appendingPathComponent("marker"))
+        return blocked
+    }
+
+    func testReadMarkerReportsWriteFailuresAndRetriesAgainstCurrentMetadata() throws {
+        let (dir, store, account) = try fixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("hark-v1.json")
+        let unread = try store.update(id: account.id) { $0.unreadCount = 1 }
+        var state = ChatReadState()
+        state.displayed = unread
+        var expected = try store.update(id: account.id) { $0.pinned = true }
+        let before = try Data(contentsOf: file)
+        let blocked = try blockWrites(dir)
+        var errors: [String] = []
+        for visible in [true, false] {
+            state.setVisible(visible, in: store) { errors.append($0) }
+            XCTAssertEqual(try Data(contentsOf: file), before)
+            XCTAssertEqual(store.account(id: account.id), expected)
+            XCTAssertEqual(state.displayed, unread)
+        }
+        XCTAssertEqual(errors, Array(repeating: "未能标记为已读：保存失败，请检查剩余空间后重试", count: 2))
+        try FileManager.default.removeItem(at: blocked)
+        state.setVisible(true, in: store) { XCTFail($0) }
+        expected.unreadCount = 0
+        XCTAssertEqual(store.account(id: account.id), expected)
+        XCTAssertEqual(AccountStore(directory: dir).account(id: account.id), expected)
+    }
+
+    func testReadMarkerSkipsCancelledAppearanceMissingAndAlreadyReadSnapshots() throws {
+        let (dir, store, account) = try fixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var state = ChatReadState()
+        state.displayed = try store.update(id: account.id) { $0.unreadCount = 1 }
+        state.setVisible(false, in: store) { XCTFail($0) }
+        XCTAssertEqual(store.account(id: account.id)?.unreadCount, 1)
+        state.setVisible(true, in: store) { XCTFail($0) }
+        _ = try blockWrites(dir)
+        state.setVisible(false, in: store) { XCTFail($0) }
+        state.displayed = account
+        state.setVisible(true, in: store) { XCTFail($0) }
+        state.displayed = nil // archive
+        state.setVisible(false, in: store) { XCTFail($0) }
+        XCTAssertEqual(AccountStore(directory: dir).account(id: account.id), account)
+    }
+
+    func testReadMarkerDoesNotClearReplacedMessagesOrReviveRetiredAccount() throws {
+        let (dir, store, account) = try fixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var state = ChatReadState()
+        state.displayed = try store.update(id: account.id) { $0.unreadCount = 1 }
+        let replacement = try store.update(id: account.id) {
+            $0.messages = [.assistant(content: "new", serverId: "new")]
+        }
+        state.setVisible(true, in: store) { XCTFail($0) }
+        XCTAssertEqual(AccountStore(directory: dir).account(id: account.id), replacement)
+        state.displayed = replacement
+        try store.retire(id: account.id)
+        var errors: [String] = []
+        state.setVisible(false, in: store) { errors.append($0) }
+        XCTAssertEqual(errors, ["未能标记为已读：账号已经移除"])
+        let reopened = AccountStore(directory: dir)
+        XCTAssertNil(reopened.account(id: account.id))
+        XCTAssertEqual(reopened.pendingDeletions, [account.id])
+    }
+
+    func testReadMarkerDuringSyncDoesNotEraseLaterAppend() async throws {
+        let (dir, store, account) = try fixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var state = ChatReadState()
+        state.displayed = try store.update(id: account.id) { $0.unreadCount = 1 }
+        var deps = fakeDependencies()
+        deps.snapshot = { _, _, _, _ in
+            // Same account is busy, but the merge hasn't acquired the store lock yet.
+            state.setVisible(true, in: store) { XCTFail($0) }
+            XCTAssertEqual(store.account(id: account.id)?.unreadCount, 0)
+            let next = ServerChatMessage(serverId: "next", role: "assistant", content: "new", media: [])
+            return .ok(ServerSnapshot(messages: [next], threadUrl: nil, notice: nil))
+        }
+        let service = ChatService(store: store, dependencies: deps)
+        try await service.sync(accountId: account.id)
+        state.setVisible(false, in: store) { XCTFail($0) }
+        let saved = AccountStore(directory: dir).account(id: account.id)
+        XCTAssertEqual(saved?.messages.last?.serverId, "next")
+        XCTAssertEqual(saved?.unreadCount, 1)
+        XCTAssertFalse(service.anyBusy)
+    }
+
+    func testReadMarkerAfterSyncSkipsStaleSnapshotUntilNewRowsDisplayed() async throws {
+        let (dir, store, account) = try fixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var state = ChatReadState()
+        state.displayed = try store.update(id: account.id) { $0.unreadCount = 1 }
+        var deps = fakeDependencies()
+        deps.snapshot = { _, _, _, _ in
+            let next = ServerChatMessage(serverId: "next", role: "assistant", content: "new", media: [])
+            return .ok(ServerSnapshot(messages: [next], threadUrl: nil, notice: nil))
+        }
+        let service = ChatService(store: store, dependencies: deps)
+        try await service.sync(accountId: account.id)
+        // Merge committed, but the table still has the earlier snapshot.
+        let blocked = try blockWrites(dir)
+        state.setVisible(true, in: store) { XCTFail($0) }
+        XCTAssertEqual(AccountStore(directory: dir).account(id: account.id)?.unreadCount, 2)
+        try FileManager.default.removeItem(at: blocked)
+        state.displayed = store.account(id: account.id)
+        state.setVisible(false, in: store) { XCTFail($0) }
+        let saved = AccountStore(directory: dir).account(id: account.id)
+        XCTAssertEqual(saved?.unreadCount, 0)
+        XCTAssertEqual(saved?.messages.last?.serverId, "next")
+    }
+
     func testStoppedUnknownPreflightNeverInvokesSend() async throws {
         let outcomes: [ProtocolOutcome<ServerSnapshot>] = [
             .unavailable("offline"),

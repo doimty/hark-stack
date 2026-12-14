@@ -71,8 +71,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var account: Account? { accountId.flatMap { store.account(id: $0) } }
-    private var messages: [ChatMessage] = []
-    private var latestMessages: [ChatMessage] { account?.messages ?? legacyAccount?.messages ?? [] }
+    private var readState = ChatReadState()
+    private var messages: [ChatMessage] { readState.displayed?.messages ?? legacyAccount?.messages ?? [] }
     private var busy: ChatService.BusyAction? {
         accountId.flatMap { ChatService.shared.busyAction(accountId: $0) }
     }
@@ -98,7 +98,6 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         reload(scrollToBottom: true)
         if let accountId {
-            try? store.update(id: accountId) { $0.unreadCount = 0 }
             Task { await self.performSync(accountId: accountId) }
         }
     }
@@ -110,11 +109,22 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         if !inputField.isFirstResponder { composerBottom?.constant = 0 }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        updateReadState(visible: true)
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        updateReadState(visible: false)
         view.endEditing(true)
-        if let accountId {
-            try? store.update(id: accountId) { $0.unreadCount = 0 }
+    }
+
+    private func updateReadState(visible: Bool) {
+        // A pop can detach this controller before the asynchronous toast runs.
+        let host: UIView = view.window ?? navigationController?.view ?? view
+        readState.setVisible(visible, in: store) { message in
+            Toast.show(message, isError: true, in: host)
         }
     }
 
@@ -378,8 +388,9 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func reload(scrollToBottom: Bool) {
-        // Row indices and cells must share one snapshot until the next reload.
-        messages = latestMessages
+        // Read receipts and table rows must refer to the same store snapshot.
+        let account = self.account
+        readState.displayed = account
         // Cache the session cookie once per reload; cellForRow must not
         // hit the keychain for every cell.
         if let account, !account.expired {
@@ -1306,6 +1317,34 @@ enum AttachmentReader {
         }
         guard !data.isEmpty else { throw invalid }
         return data
+    }
+}
+
+/// A transition that never reached viewDidAppear hasn't displayed the chat.
+/// A store notification can also lag behind the write that triggered it.
+struct ChatReadState {
+    var displayed: Account?
+    private var isVisible = false
+    private enum Skip: Error { case stale }
+
+    mutating func setVisible(_ visible: Bool, in store: AccountStore, onError: (String) -> Void) {
+        guard visible != isVisible else { return }
+        isVisible = visible
+        guard let snapshot = displayed, snapshot.unreadCount > 0 else { return }
+        do {
+            try store.update(id: snapshot.id) { current in
+                // Compare and clear under the same lock as sync. Throwing skips
+                // both the file write and the notification for a stale receipt.
+                guard current.unreadCount == snapshot.unreadCount,
+                      current.messages == snapshot.messages else { throw Skip.stale }
+                current.unreadCount = 0
+            }
+            displayed?.unreadCount = 0
+        } catch Skip.stale {
+            return
+        } catch {
+            onError("未能标记为已读：\(error)")
+        }
     }
 }
 
