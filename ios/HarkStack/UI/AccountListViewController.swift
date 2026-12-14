@@ -543,21 +543,26 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         sheet.addAction(title: "确认移除", style: .dangerStrong) { [weak self, weak sheet] in
             guard let self else { return }
             do {
-                try self.store.retire(id: account.id)
-                do {
-                    try KeychainVault.remove(id: account.id)
+                let result = try ChatService.shared.removeAccount(accountId: account.id) { id in
+                    try KeychainVault.remove(id: id)
                     CookieSync.deleteFromSystemStores()
-                    try self.store.forget(id: account.id)
-                } catch {
-                    Toast.show("账号已移除，钥匙串清理将在下次打开时重试", isError: true, in: host.view)
                 }
-            } catch let e as AccountStore.StoreError {
-                Toast.show(e.message, isError: true, in: host.view)
+                sheet?.dismiss(animated: true) {
+                    let navigation = host.navigationController
+                    if host is InfoViewController, navigation?.topViewController === host {
+                        // Don't leave a deleted chat or its info page on screen.
+                        navigation?.popToRootViewController(animated: false)
+                    }
+                    if result == .cleanupPending {
+                        let visible = navigation?.topViewController ?? host
+                        Toast.show("账号已移除，剩余清理将在下次打开时重试", isError: true, in: visible.view)
+                    }
+                }
+                self.reload()
             } catch {
-                Toast.show(String(describing: error), isError: true, in: host.view)
+                let message = (error as? HarkError)?.message ?? String(describing: error)
+                Toast.show(message, isError: true, in: sheet?.view ?? host.view)
             }
-            sheet?.dismiss(animated: true)
-            self.reload()
         }
         host.present(sheet, animated: true)
     }

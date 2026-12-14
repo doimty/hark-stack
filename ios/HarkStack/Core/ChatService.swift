@@ -387,6 +387,26 @@ final class ChatService {
         }
     }
 
+    enum RemovalResult: Equatable {
+        case removed, cleanupPending
+    }
+
+    /// Retire durably before touching credentials. Once retired, cleanup
+    /// failures leave the deletion marker for the existing launch retry.
+    func removeAccount(accountId: String, cleanup: (String) throws -> Void) throws -> RemovalResult {
+        var result = RemovalResult.removed
+        try editAccount(accountId) {
+            try store.retire(id: accountId)
+            do {
+                try cleanup(accountId)
+                try store.forget(id: accountId)
+            } catch {
+                result = .cleanupPending
+            }
+        }
+        return result
+    }
+
     func clearChat(accountId: String) throws {
         try editAccount(accountId) {
             try store.update(id: accountId) { account in

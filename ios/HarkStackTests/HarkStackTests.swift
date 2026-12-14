@@ -286,6 +286,11 @@ final class ReliabilityTests: XCTestCase {
                 { try service.discardMessage(accountId: account.id, clientId: "pending") },
                 { try service.abandonApproval(accountId: account.id) },
                 { try service.clearChat(accountId: account.id) },
+                {
+                    _ = try service.removeAccount(accountId: account.id) { _ in
+                        XCTFail("busy account must not start cleanup")
+                    }
+                },
             ]
             for edit in edits {
                 XCTAssertThrowsError(try edit()) {
@@ -302,6 +307,115 @@ final class ReliabilityTests: XCTestCase {
             } catch is CancellationError {}
             XCTAssertFalse(service.anyBusy)
         }
+    }
+
+    func testRemovalKeepsSlotThroughCleanupWithoutBlockingAnotherAccount() async throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let cleaning = expectation(description: "account retired, cleanup in progress")
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        let removal = Task.detached {
+            try service.removeAccount(accountId: account.id) { id in
+                XCTAssertEqual(id, account.id)
+                cleaning.fulfill()
+                XCTAssertEqual(release.wait(timeout: .now() + 10), .success)
+            }
+        }
+        await fulfillment(of: [cleaning], timeout: 3)
+        XCTAssertEqual(service.busyAction(accountId: account.id), .edit)
+        XCTAssertNil(store.account(id: account.id))
+        let retired = AccountStore(directory: dir)
+        XCTAssertNil(retired.account(id: account.id))
+        XCTAssertEqual(retired.pendingDeletions, [account.id])
+        for action in [ChatService.BusyAction.send, .refresh, .approval] {
+            do {
+                try await service.run(accountId: account.id, action: action) { XCTFail("overlap") }
+                XCTFail("task started during removal")
+            } catch let error as HarkError {
+                XCTAssertEqual(error.message, "请等待当前操作完成")
+            }
+        }
+        let value = try await service.run(accountId: "other", action: .refresh) { 1 }
+        XCTAssertEqual(value, 1)
+        release.signal()
+        let result = try await removal.value
+        XCTAssertEqual(result, .removed)
+        XCTAssertFalse(service.anyBusy)
+        let saved = AccountStore(directory: dir)
+        XCTAssertNil(saved.loadError)
+        XCTAssertNil(saved.account(id: account.id))
+        XCTAssertTrue(saved.pendingDeletions.isEmpty)
+    }
+
+    func testRemovalFailedFirstWriteSkipsCleanupAndCanRetry() throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("hark-v1.json")
+        let original = try Data(contentsOf: file)
+        let blocked = dir.appendingPathComponent("hark-v1.tmp")
+        try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: blocked.appendingPathComponent("marker"))
+        var cleaned: [String] = []
+        XCTAssertThrowsError(try service.removeAccount(accountId: account.id) { cleaned.append($0) }) {
+            XCTAssertNotNil($0 as? AccountStore.StoreError)
+        }
+        XCTAssertTrue(cleaned.isEmpty)
+        XCTAssertEqual(try Data(contentsOf: file), original)
+        XCTAssertEqual(store.account(id: account.id), account)
+        XCTAssertTrue(store.pendingDeletions.isEmpty)
+        XCTAssertFalse(service.anyBusy)
+        try FileManager.default.removeItem(at: blocked)
+        let result = try service.removeAccount(accountId: account.id) { cleaned.append($0) }
+        XCTAssertEqual(result, .removed)
+        XCTAssertEqual(cleaned, [account.id])
+        XCTAssertNil(store.account(id: account.id))
+        XCTAssertTrue(store.pendingDeletions.isEmpty)
+        XCTAssertFalse(service.anyBusy)
+    }
+
+    func testRemovalCleanupFailureLeavesDurableRetryMarker() throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var cleaned: [String] = []
+        let result = try service.removeAccount(accountId: account.id) { id in
+            cleaned.append(id)
+            throw HarkError("fixture cleanup failure")
+        }
+        XCTAssertEqual(result, .cleanupPending)
+        XCTAssertEqual(cleaned, [account.id])
+        XCTAssertNil(store.account(id: account.id))
+        XCTAssertEqual(store.pendingDeletions, [account.id])
+        XCTAssertFalse(service.anyBusy)
+        XCTAssertThrowsError(try service.removeAccount(accountId: account.id) { _ in
+            XCTFail("duplicate confirmation must not run cleanup again")
+        })
+        XCTAssertFalse(service.anyBusy)
+        let reopened = AccountStore(directory: dir)
+        XCTAssertNil(reopened.account(id: account.id))
+        XCTAssertEqual(reopened.pendingDeletions, [account.id])
+        try reopened.forget(id: account.id)
+        XCTAssertTrue(AccountStore(directory: dir).pendingDeletions.isEmpty)
+    }
+
+    func testRemovalFailedFinalWriteKeepsAccountRetired() throws {
+        let (dir, store, account, service) = try localEditFixture()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let blocked = dir.appendingPathComponent("hark-v1.tmp")
+        let result = try service.removeAccount(accountId: account.id) { _ in
+            XCTAssertNoThrow(try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: true))
+            XCTAssertNoThrow(try Data("keep".utf8).write(to: blocked.appendingPathComponent("marker")))
+        }
+        XCTAssertEqual(result, .cleanupPending)
+        XCTAssertNil(store.account(id: account.id))
+        XCTAssertEqual(store.pendingDeletions, [account.id])
+        XCTAssertFalse(service.anyBusy)
+        let reopened = AccountStore(directory: dir)
+        XCTAssertNil(reopened.account(id: account.id))
+        XCTAssertEqual(reopened.pendingDeletions, [account.id])
+        try FileManager.default.removeItem(at: blocked)
+        try reopened.forget(id: account.id)
+        XCTAssertTrue(AccountStore(directory: dir).pendingDeletions.isEmpty)
     }
 
     func testLocalEditBlocksNewWorkerButNotOtherAccounts() async throws {
