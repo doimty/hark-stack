@@ -6,6 +6,8 @@ Hark 专用的 iOS 多账号客户端：在多个 Hark 账号之间切换，查�
 > 状态：**WIP · UIKit 原生重写**（分支 `feat/uikit-rewrite`）。纯 Swift + UIKit（无 SwiftUI、无 WebView 套壳界面），UITableView cell 复用保证 iOS 15.1.1 流畅度；协议层自 Tauri/Rust 实现逐项移植（见 [docs/protocol-spec.md](docs/protocol-spec.md)），界面按 Telegram 设计系统（见 [docs/ui-spec.md](docs/ui-spec.md)）。CI（macOS runner）跑单元测试并产出未签名 IPA；尚未做真机验证。
 > 未完成项与已知风险见 [docs/HARK-IOS15-STATUS.md](docs/HARK-IOS15-STATUS.md)。Tauri 旧实现保留在仓库中作协议参考，CI 不再构建它。
 
+开发接手入口：[逐步交接文档](docs/HANDOFF.md)。继续修改前先核对其中的提交、对应云测、未验证项和回退边界；稳定性开发从 `feat/ios-reliability` 的 `ec0c749` 接续到 `feat/ios-reliability-followup`，不要把模拟器测试通过当作 iOS 15.1.1 真机验收。
+
 ## 为什么是专版
 
 原项目（叠号）覆盖 Muse、Cue、小豆、Dot 等多个平台。这个仓库只保留 Hark，
