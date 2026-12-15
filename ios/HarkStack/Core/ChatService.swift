@@ -1,5 +1,19 @@
 import Foundation
 
+extension Account {
+    var approvalTarget: ApprovalRequest? {
+        guard var request = approval else { return nil }
+        if request.conversationId == nil {
+            request.conversationId = threadUrl.flatMap { ChatProtocol.parseCid(fromThreadUrl: $0) }
+        }
+        return request
+    }
+
+    fileprivate func validateApproval(_ expected: ApprovalRequest) throws {
+        guard approvalTarget == expected else { throw HarkError("授权请求已更新，请重新确认") }
+    }
+}
+
 /// Port of commands.rs turn logic: send / retry / decide / abandon / sync,
 /// with per-account busy state, streaming progress, and cancellation.
 final class ChatService {
@@ -24,13 +38,19 @@ final class ChatService {
                                                 prompt: $1, attachments: $2, boundThreadUrl: $3,
                                                 progress: $6, idempotencyKey: $4, sink: $5)
         }
+        var resolveApproval = ChatProtocol.resolveApprovalAndResume
     }
 
     private let dependencies: Dependencies
+    private let attachmentDirectory: URL
 
-    init(store: AccountStore = .shared, dependencies: Dependencies = Dependencies()) {
+    init(store: AccountStore = .shared, dependencies: Dependencies = Dependencies(),
+         attachmentDirectory: URL = FileManager.default.urls(for: .applicationSupportDirectory,
+                                                              in: .userDomainMask)[0]
+            .appendingPathComponent("ChatRetryAttachments", isDirectory: true)) {
         self.store = store
         self.dependencies = dependencies
+        self.attachmentDirectory = attachmentDirectory
     }
 
     enum BusyAction: String {
@@ -141,13 +161,8 @@ final class ChatService {
         return account
     }
 
-    private func checkStopped(accountId: String, clientId: String? = nil) throws {
+    private func checkStopped() throws {
         guard Task.isCancelled else { return }
-        if let clientId {
-            _ = try? store.update(id: accountId) { account in
-                MessageMerge.setMessageState(&account.messages, clientId: clientId, state: .unknown)
-            }
-        }
         throw HarkError("已停止等待。消息可能已送达 Hark，请勿重复发送。")
     }
 
@@ -200,15 +215,22 @@ final class ChatService {
             try? store.update(id: accountId) { a in
                 MessageMerge.setMessageState(&a.messages, clientId: clientId, state: .unknown)
             }
+            try checkStopped()
             throw HarkError("没有收到完整回复，请检查网络。消息可能已送达 Hark。")
         }
     }
 
-    private func applyDecideOutcome(accountId: String,
+    private func applyDecideOutcome(accountId: String, expected: ApprovalRequest,
                                     outcome: ProtocolOutcome<ProtocolReply>) throws -> String? {
+        func updateApproval(_ update: (inout Account) -> Void) throws {
+            try store.update(id: accountId) { account in
+                try account.validateApproval(expected)
+                update(&account)
+            }
+        }
         switch outcome {
         case .ok(let reply):
-            try store.update(id: accountId) { a in
+            try updateApproval { a in
                 if !reply.text.isEmpty || !reply.media.isEmpty {
                     a.messages.append(.assistant(content: reply.text, media: reply.media,
                                                  serverId: reply.serverId))
@@ -219,7 +241,7 @@ final class ChatService {
             }
             return reply.notice
         case .needsApproval(let partial, let threadUrl, let approval, let serverId, _, let notice):
-            try store.update(id: accountId) { a in
+            try updateApproval { a in
                 if !partial.isEmpty {
                     a.messages.append(.assistant(content: partial, serverId: serverId))
                 }
@@ -228,7 +250,7 @@ final class ChatService {
             }
             return notice
         case .staleApproval:
-            try? store.update(id: accountId) { a in
+            try updateApproval { a in
                 a.approval = nil
                 MessageMerge.transitionUserState(&a.messages, from: .sent, to: .unknown)
             }
@@ -239,15 +261,54 @@ final class ChatService {
         case .failed(let msg):
             throw HarkError(msg)
         case .unavailable:
+            try checkStopped()
             throw HarkError("没有收到完整回复，请检查网络。消息可能已送达 Hark。")
         }
     }
 
-    // MARK: operations
+    private struct StoredAttachment: Codable {
+        let name: String
+        let mimeType: String
+        let data: Data
+    }
 
-    @discardableResult
-    func send(accountId: String, text: String, files: [UploadAttachment],
-              onPending: @escaping @MainActor (String) -> Void) async throws -> String? {
+    private func attachmentFolder(accountId: String) -> URL? {
+        guard let account = UUID(uuidString: accountId) else { return nil }
+        return attachmentDirectory.appendingPathComponent(account.uuidString.lowercased(), isDirectory: true)
+    }
+
+    private func attachmentURL(accountId: String, clientId: String) -> URL? {
+        guard let message = UUID(uuidString: clientId) else { return nil }
+        return attachmentFolder(accountId: accountId)?.appendingPathComponent(message.uuidString.lowercased())
+    }
+
+    private func saveAttachments(_ files: [UploadAttachment], accountId: String, clientId: String) throws {
+        guard let url = attachmentURL(accountId: accountId, clientId: clientId) else {
+            throw HarkError("无法保存待发送附件")
+        }
+        let directory = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let attachments = files.map { StoredAttachment(name: $0.name, mimeType: $0.mimeType, data: $0.data) }
+        try PropertyListEncoder().encode(attachments).write(to: url, options: [.atomic, .completeFileProtection])
+    }
+
+    private func removeAttachments(accountId: String, clientId: String) {
+        if let url = attachmentURL(accountId: accountId, clientId: clientId) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private func removeAttachments(accountId: String) {
+        if let folder = attachmentFolder(accountId: accountId) {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    private static func messageLabel(_ text: String, files: [UploadAttachment]) -> String {
+        text + files.map { "\n[附件：\($0.name)]" }.joined()
+    }
+
+    private static func validate(text: String, files: [UploadAttachment]) throws {
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && files.isEmpty {
             throw HarkError("消息不能为空")
         }
@@ -258,26 +319,52 @@ final class ChatService {
         if totalBytes > 20 * 1024 * 1024 || files.contains(where: { $0.data.isEmpty }) {
             throw HarkError("附件无效或总量超过 20 MB")
         }
+    }
+
+    private func sendPending(accountId: String, clientId: String, text: String, files: [UploadAttachment],
+                             threadUrl: String?, session: AuthService.Session, sink: HarkAPI.CookieSink,
+                             stoppedState: MessageState) async throws -> String? {
+        if Task.isCancelled {
+            try store.update(id: accountId) { account in
+                MessageMerge.setMessageState(&account.messages, clientId: clientId, state: stoppedState)
+            }
+            throw HarkError("已停止等待，本次发送尚未发出。")
+        }
+        let outcome = await dependencies.send(session.header, text, files, threadUrl, clientId, sink) {
+            [weak self] partial in self?.setStreaming(accountId, partial)
+        }
+        dependencies.persistCookies(store, accountId, session, sink)
+        let notice = try applySendOutcome(accountId: accountId, clientId: clientId, outcome: outcome)
+        if !files.isEmpty { removeAttachments(accountId: accountId, clientId: clientId) }
+        return notice
+    }
+
+    // MARK: operations
+
+    @discardableResult
+    func send(accountId: String, text: String, files: [UploadAttachment],
+              onPending: @escaping @MainActor (String) -> Void) async throws -> String? {
+        try Self.validate(text: text, files: files)
         let requestId = UUID().uuidString.lowercased()
         return try await run(accountId: accountId, action: .send) { [self] in
             let account = try accountForOperation(accountId)
             if account.approval != nil { throw HarkError("请先处理授权请求") }
             let session = try dependencies.loadSession(store, account)
-            try checkStopped(accountId: accountId)
-            var label = text
-            for file in files { label += "\n[附件：\(file.name)]" }
-            try store.update(id: accountId) { a in
-                a.messages.append(.pendingUser(clientId: requestId, content: label, retryText: text))
+            if Task.isCancelled { throw HarkError("已停止等待，本次发送尚未发出。") }
+            if !files.isEmpty { try saveAttachments(files, accountId: accountId, clientId: requestId) }
+            do {
+                let label = Self.messageLabel(text, files: files)
+                try store.update(id: accountId) { account in
+                    account.messages.append(.pendingUser(clientId: requestId, content: label, retryText: text))
+                }
+            } catch {
+                if !files.isEmpty { removeAttachments(accountId: accountId, clientId: requestId) }
+                throw error
             }
             await onPending(requestId)
-            try checkStopped(accountId: accountId, clientId: requestId)
-            let sink = HarkAPI.CookieSink()
-            let outcome = await dependencies.send(session.header, text, files, account.threadUrl, requestId, sink) {
-                [weak self] partial in self?.setStreaming(accountId, partial)
-            }
-            dependencies.persistCookies(store, accountId, session, sink)
-            try checkStopped(accountId: accountId, clientId: requestId)
-            return try applySendOutcome(accountId: accountId, clientId: requestId, outcome: outcome)
+            return try await sendPending(accountId: accountId, clientId: requestId, text: text, files: files,
+                                         threadUrl: account.threadUrl, session: session, sink: HarkAPI.CookieSink(),
+                                         stoppedState: .failed)
         }
     }
 
@@ -291,14 +378,45 @@ final class ChatService {
         return text
     }
 
+    func canRetry(accountId: String, message: ChatMessage) -> Bool {
+        guard message.isUser, let clientId = message.clientId,
+              message.state == .failed || message.state == .unknown else { return false }
+        if (try? Self.retryPrompt(message)) != nil { return true }
+        guard message.media.isEmpty, message.retryText != nil,
+              let url = attachmentURL(accountId: accountId, clientId: clientId) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    private func retryPayload(accountId: String, message: ChatMessage) throws -> (String, [UploadAttachment]) {
+        if let text = try? Self.retryPrompt(message) { return (text, []) }
+        guard let text = message.retryText, message.media.isEmpty, let clientId = message.clientId,
+              let url = attachmentURL(accountId: accountId, clientId: clientId),
+              let data = try? Data(contentsOf: url),
+              let saved = try? PropertyListDecoder().decode([StoredAttachment].self, from: data),
+              !saved.isEmpty else { throw HarkError("原附件未保留，请重新选择附件后发送") }
+        let files = saved.map { UploadAttachment(name: $0.name, mimeType: $0.mimeType, data: $0.data) }
+        try Self.validate(text: text, files: files)
+        guard message.content == Self.messageLabel(text, files: files) else { throw HarkError("原附件不匹配") }
+        return (text, files)
+    }
+
+    private func mergeSnapshot(_ snapshot: ServerSnapshot, accountId: String) throws -> Account {
+        try store.update(id: accountId) { account in
+            let appended = MessageMerge.mergeServerSnapshot(&account.messages, snapshot: snapshot.messages)
+            if let url = snapshot.threadUrl { account.threadUrl = url }
+            account.unreadMessageIds.formUnion(account.messages.suffix(appended).compactMap(\.serverId))
+            account.unreadCount = account.unreadMessageIds.count
+        }
+    }
+
     func retry(accountId: String, clientId: String) async throws -> String? {
         return try await run(accountId: accountId, action: .send) { [self] in
             let account = try accountForOperation(accountId)
             if account.approval != nil { throw HarkError("请先处理授权请求") }
             let message = try MessageMerge.findRetryable(account.messages, clientId: clientId)
-            _ = try Self.retryPrompt(message)
+            let (text, files) = try retryPayload(accountId: accountId, message: message)
             let session = try dependencies.loadSession(store, account)
-            try checkStopped(accountId: accountId)
+            try checkStopped()
             let sink = HarkAPI.CookieSink()
             if message.state == .unknown {
                 // Check server snapshot first; only resend if no trace.
@@ -306,17 +424,17 @@ final class ChatService {
                 let outcome = await dependencies.snapshot(session.header, account.threadUrl, known, sink)
                 dependencies.persistCookies(store, accountId, session, sink)
                 // A stopped preflight must not fall through to a new send.
-                try checkStopped(accountId: accountId)
+                try checkStopped()
                 switch outcome {
                 case .ok(let snapshot):
-                    try store.update(id: accountId) { a in
-                        MessageMerge.mergeServerSnapshot(&a.messages, snapshot: snapshot.messages)
-                        if let url = snapshot.threadUrl { a.threadUrl = url }
-                    }
-                    let synced = store.account(id: accountId)?.messages.contains {
+                    let merged = try mergeSnapshot(snapshot, accountId: accountId)
+                    let synced = merged.messages.contains {
                         $0.clientId == clientId && $0.state == .synced
-                    } ?? false
-                    if synced { return snapshot.notice }
+                    }
+                    if synced {
+                        if !files.isEmpty { removeAttachments(accountId: accountId, clientId: clientId) }
+                        return snapshot.notice
+                    }
                 case .needsAuth:
                     try? store.update(id: accountId) { $0.expired = true }
                     throw HarkError("请重新登录 Hark")
@@ -324,54 +442,48 @@ final class ChatService {
                     break // Reuse the key; server-side deduplication is still an assumption.
                 }
             }
-            try checkStopped(accountId: accountId)
-            var text = ""
+            try checkStopped()
             let fresh = try store.update(id: accountId) { account in
                 if account.approval != nil { throw HarkError("请先处理授权请求") }
                 let current = try MessageMerge.findRetryable(account.messages, clientId: clientId)
-                text = try Self.retryPrompt(current)
+                guard current == message else { throw HarkError("消息已更新，请重新确认") }
                 MessageMerge.setMessageState(&account.messages, clientId: clientId, state: .pending)
             }
-            try checkStopped(accountId: accountId, clientId: clientId)
-            let outcome = await dependencies.send(session.header, text, [], fresh.threadUrl, clientId, sink) {
-                [weak self] partial in self?.setStreaming(accountId, partial)
-            }
-            dependencies.persistCookies(store, accountId, session, sink)
-            try checkStopped(accountId: accountId, clientId: clientId)
-            return try applySendOutcome(accountId: accountId, clientId: clientId, outcome: outcome)
+            return try await sendPending(accountId: accountId, clientId: clientId, text: text, files: files,
+                                         threadUrl: fresh.threadUrl, session: session, sink: sink,
+                                         stoppedState: message.state == .failed ? .failed : .unknown)
         }
     }
 
     @discardableResult
-    func decideApproval(accountId: String, index: Int) async throws -> String? {
+    func decideApproval(accountId: String, expected: ApprovalRequest, index: Int) async throws -> String? {
         return try await run(accountId: accountId, action: .approval) { [self] in
             let account = try accountForOperation(accountId)
-            guard let approval = account.approval else { throw HarkError("没有待确认的授权") }
-            guard approval.options.indices.contains(index) else { throw HarkError("选项已过期") }
-            let decision = approval.options[index].decision
-            guard let cid = approval.conversationId
-                ?? account.threadUrl.flatMap({ ChatProtocol.parseCid(fromThreadUrl: $0) }) else {
+            try account.validateApproval(expected)
+            guard !expected.approvalId.isEmpty, expected.options.indices.contains(index) else {
+                throw HarkError("选项已过期")
+            }
+            guard let cid = expected.conversationId, !cid.isEmpty else {
                 throw HarkError("未找到授权对应的对话")
             }
             let session = try dependencies.loadSession(store, account)
-            try checkStopped(accountId: accountId)
+            try accountForOperation(accountId).validateApproval(expected)
+            try checkStopped()
             let sink = HarkAPI.CookieSink()
-            let outcome = await ChatProtocol.resolveApprovalAndResume(
-                cookieHeader: session.header, conversationId: cid,
-                dispatchId: approval.dispatchId ?? "", requestId: approval.approvalId,
-                decisionValue: decision,
-                progress: { [weak self] partial in self?.setStreaming(accountId, partial) },
-                sink: sink)
+            let outcome = await dependencies.resolveApproval(
+                session.header, cid, expected.dispatchId ?? "", expected.approvalId,
+                expected.options[index].decision,
+                { [weak self] partial in self?.setStreaming(accountId, partial) }, sink)
             dependencies.persistCookies(store, accountId, session, sink)
-            try checkStopped(accountId: accountId)
-            return try applyDecideOutcome(accountId: accountId, outcome: outcome)
+            return try applyDecideOutcome(accountId: accountId, expected: expected, outcome: outcome)
         }
     }
 
     /// Local abandon only: no confirmed server abort endpoint exists.
-    func abandonApproval(accountId: String) throws {
+    func abandonApproval(accountId: String, expected: ApprovalRequest? = nil) throws {
         try editAccount(accountId) {
             try store.update(id: accountId) { account in
+                if let expected { try account.validateApproval(expected) }
                 guard account.approval != nil else { throw HarkError("没有待确认的授权") }
                 account.approval = nil
                 MessageMerge.transitionUserState(&account.messages, from: .sent, to: .unknown)
@@ -384,6 +496,7 @@ final class ChatService {
             try store.update(id: accountId) { account in
                 try MessageMerge.discardMessage(&account.messages, clientId: clientId)
             }
+            removeAttachments(accountId: accountId, clientId: clientId)
         }
     }
 
@@ -405,6 +518,7 @@ final class ChatService {
         var result = RemovalResult.removed
         try editAccount(accountId) {
             try store.retire(id: accountId)
+            removeAttachments(accountId: accountId)
             do {
                 try cleanup(accountId)
                 try store.forget(id: accountId)
@@ -421,8 +535,10 @@ final class ChatService {
                 account.messages = []
                 account.approval = nil
                 account.threadUrl = nil
+                account.unreadMessageIds.removeAll()
                 account.unreadCount = 0
             }
+            removeAttachments(accountId: accountId)
         }
     }
 
@@ -431,20 +547,15 @@ final class ChatService {
         return try await run(accountId: accountId, action: .refresh) { [self] in
             let account = try accountForOperation(accountId)
             let session = try dependencies.loadSession(store, account)
-            try checkStopped(accountId: accountId)
+            try checkStopped()
             let sink = HarkAPI.CookieSink()
             let known = Set(account.messages.compactMap(\.serverId))
             let outcome = await dependencies.snapshot(session.header, account.threadUrl, known, sink)
             dependencies.persistCookies(store, accountId, session, sink)
-            try checkStopped(accountId: accountId)
+            try checkStopped()
             switch outcome {
             case .ok(let snapshot):
-                var appended = 0
-                try store.update(id: accountId) { a in
-                    appended = MessageMerge.mergeServerSnapshot(&a.messages, snapshot: snapshot.messages)
-                    if let url = snapshot.threadUrl { a.threadUrl = url }
-                    if appended > 0 { a.unreadCount += appended }
-                }
+                _ = try mergeSnapshot(snapshot, accountId: accountId)
                 return snapshot.notice
             case .needsAuth:
                 try? store.update(id: accountId) { $0.expired = true }

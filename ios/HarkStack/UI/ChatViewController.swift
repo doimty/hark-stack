@@ -51,7 +51,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         case datePill(String)
         case message(index: Int, first: Bool, last: Bool)
         case typing(String)
-        case approval
+        case approval(ApprovalRequest)
         case empty(String)
     }
     private var rows: [Row] = []
@@ -111,21 +111,14 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        updateReadState(visible: true)
+        readState.isVisible = true
+        markDisplayedRowsReadIfNeeded()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        updateReadState(visible: false)
+        readState.isVisible = false
         view.endEditing(true)
-    }
-
-    private func updateReadState(visible: Bool) {
-        // A pop can detach this controller before the asynchronous toast runs.
-        let host: UIView = view.window ?? navigationController?.view ?? view
-        readState.setVisible(visible, in: store) { message in
-            Toast.show(message, isError: true, in: host)
-        }
     }
 
     private func setupNav() {
@@ -477,6 +470,21 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             }
         }
         updateScrollDown()
+        markDisplayedRowsReadIfNeeded()
+    }
+
+    private func markDisplayedRowsReadIfNeeded() {
+        guard readState.isVisible, viewIfLoaded?.window != nil, finder.query == nil,
+              readState.displayed?.unreadMessageIds.isEmpty == false else { return }
+        let visible = Set(tableView.indexPathsForVisibleRows?.compactMap { path -> Int? in
+            guard path.row < rows.count else { return nil }
+            if case .message(let index, _, _) = rows[path.row] { return index }
+            return nil
+        } ?? [])
+        readState.markDisplayed(visible, in: store) { [weak self] message in
+            guard let self else { return }
+            Toast.show(message, isError: true, in: self.view.window ?? self.view)
+        }
     }
 
     private func buildRows() {
@@ -506,8 +514,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             let streaming = ChatService.shared.streamingText[accountId] ?? ""
             rows.append(.typing(streaming))
         }
-        if account?.approval != nil {
-            rows.append(.approval)
+        if let approval = readState.displayed?.approvalTarget {
+            rows.append(.approval(approval))
         }
     }
 
@@ -525,6 +533,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         nearBottom = distance < 80
         if nearBottom { unseenCount = 0 }
         updateScrollDown()
+        markDisplayedRowsReadIfNeeded()
     }
 
 
@@ -696,7 +705,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         guard !importing, !submitting else { return }
         let text = inputField.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty && pendingFiles.isEmpty { return }
-        if account.approval != nil {
+        if let approval = account.approvalTarget {
             let sheet = SheetViewController(title: "有待确认的请求")
             let body = UILabel()
             body.text = "发送新消息前需要先放弃待审批的请求。"
@@ -709,7 +718,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
                 sheet?.dismiss(animated: true) {
                     guard let self else { return }
                     do {
-                        try ChatService.shared.abandonApproval(accountId: accountId)
+                        try ChatService.shared.abandonApproval(accountId: accountId, expected: approval)
                         self.performSend(text: text)
                     } catch let e as HarkError {
                         Toast.show(e.message, isError: true, in: self.view)
@@ -728,8 +737,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         guard let accountId else { return }
         guard !submitting, !importing else { return }
         submitting = true
-        let original = inputField.text ?? ""
-        let files = pendingFiles
+        let original = ChatDraft(text: inputField.text ?? "", files: pendingFiles)
         inputField.isUserInteractionEnabled = false
         attachButton.isEnabled = false
         attachmentStrip.isUserInteractionEnabled = false
@@ -744,7 +752,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             }
             do {
                 let notice = try await ChatService.shared.send(
-                    accountId: accountId, text: text, files: files
+                    accountId: accountId, text: text, files: original.files
                 ) { [self] id in
                     pendingID = id
                     // Explicit send follows the new message, unlike background sync.
@@ -758,20 +766,24 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
                 }
                 if let notice { Toast.show(notice, isError: false, in: view) }
             } catch {
+                var detail = String(describing: error)
                 if let id = pendingID {
-                    // Never offer an uncertain send as a fresh draft.
-                    if store.account(id: accountId)?.messages.first(where: { $0.clientId == id })?.state == .failed,
-                       inputField.text.isEmpty, pendingFiles.isEmpty, !importing {
-                        inputField.text = original
-                        pendingFiles = files
+                    let message = store.account(id: accountId)?.messages.first { $0.clientId == id }
+                    let draft = ChatDraft(text: inputField.text ?? "", files: pendingFiles)
+                    if draft.canRestore(after: message?.state, importing: importing) {
+                        inputField.text = original.text
+                        pendingFiles = original.files
                         refreshAttachmentStrip()
                         updateInputHeight()
                         updateSendButton()
+                    } else if let message, message.state == .failed, !original.files.isEmpty,
+                              ChatService.shared.canRetry(accountId: accountId, message: message) {
+                        detail += "\n附件已保留，点按失败消息旁的感叹号可重试。"
                     }
                 } else {
                     unlockComposer()
                 }
-                Toast.show(String(describing: error), isError: true, in: view)
+                Toast.show(detail, isError: true, in: view)
             }
         }
     }
@@ -981,16 +993,14 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             let cell = tableView.dequeueReusableCell(withIdentifier: "typing", for: indexPath) as! TypingCell
             cell.configure(streamingText: streaming)
             return cell
-        case .approval:
+        case .approval(let approval):
             let cell = tableView.dequeueReusableCell(withIdentifier: "approval", for: indexPath) as! ApprovalCell
-            if let approval = account?.approval {
-                cell.configure(approval: approval, expanded: approvalExpanded, busy: busy != nil)
-                cell.onToggleExpand = { [weak self] in
-                    self?.approvalExpanded.toggle()
-                    self?.reload(scrollToBottom: false)
-                }
-                cell.onOption = { [weak self] index in self?.decide(index: index) }
-                cell.onAbandon = { [weak self] in self?.abandon() }
+            cell.configure(approval: approval, expanded: approvalExpanded, busy: busy != nil,
+                           onOption: { [weak self] index in self?.decide(approval, index: index) },
+                           onAbandon: { [weak self] in self?.abandon(approval) })
+            cell.onToggleExpand = { [weak self] in
+                self?.approvalExpanded.toggle()
+                self?.reload(scrollToBottom: false)
             }
             return cell
         }
@@ -1023,13 +1033,18 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     private func showMessageSheet(message: ChatMessage) {
         guard let accountId, let clientId = message.clientId else { return }
-        let sheet = SheetViewController(title: "这条消息未确认送达")
+        let failed = message.state == .failed
+        let sheet = SheetViewController(title: failed ? "消息发送失败" : "这条消息未确认送达")
         let body = UILabel()
         let idle = busy == nil
-        let canRetry = (try? ChatService.retryPrompt(message)) != nil
-        body.text = canRetry
-            ? "消息可能已送达，重试可能重复发送。删除只移除本地记录。"
-            : "请先同步确认是否已送达。原附件未保留，如需重发，请重新选择附件。删除只移除本地记录。"
+        let canRetry = ChatService.shared.canRetry(accountId: accountId, message: message)
+        if !canRetry {
+            body.text = "请先同步确认是否已送达。原附件未保留，如需重发，请重新选择附件。删除只移除本地记录。"
+        } else if failed {
+            body.text = "重试将发送原消息，保留当前草稿。删除只移除本地记录。"
+        } else {
+            body.text = "消息可能已送达，重试可能重复发送。删除只移除本地记录。"
+        }
         body.font = .systemFont(ofSize: 14)
         body.textColor = Theme.text2
         body.textAlignment = .center
@@ -1068,12 +1083,12 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         present(sheet, animated: true)
     }
 
-    private func decide(index: Int) {
+    private func decide(_ approval: ApprovalRequest, index: Int) {
         guard let accountId else { return }
         Task {
             do {
                 let notice = try await ChatService.shared.decideApproval(
-                    accountId: accountId, index: index)
+                    accountId: accountId, expected: approval, index: index)
                 if let notice {
                     DispatchQueue.main.async { Toast.show(notice, isError: false, in: self.view) }
                 }
@@ -1087,10 +1102,10 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         }
     }
 
-    private func abandon() {
+    private func abandon(_ approval: ApprovalRequest) {
         guard let accountId else { return }
         do {
-            try ChatService.shared.abandonApproval(accountId: accountId)
+            try ChatService.shared.abandonApproval(accountId: accountId, expected: approval)
         } catch let e as HarkError {
             Toast.show(e.message, isError: true, in: view)
         } catch {
@@ -1205,8 +1220,6 @@ final class ApprovalCell: UITableViewCell {
     private let summaryLabel = UILabel()
     private let buttonsStack = UIStackView()
     var onToggleExpand: (() -> Void)?
-    var onOption: ((Int) -> Void)?
-    var onAbandon: (() -> Void)?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -1253,7 +1266,8 @@ final class ApprovalCell: UITableViewCell {
 
     @objc private func summaryTapped() { onToggleExpand?() }
 
-    func configure(approval: ApprovalRequest, expanded: Bool, busy: Bool) {
+    func configure(approval: ApprovalRequest, expanded: Bool, busy: Bool,
+                   onOption: @escaping (Int) -> Void, onAbandon: @escaping () -> Void) {
         summaryLabel.text = approval.summary
         summaryLabel.numberOfLines = expanded ? 0 : 6
         for sub in buttonsStack.arrangedSubviews {
@@ -1272,8 +1286,7 @@ final class ApprovalCell: UITableViewCell {
                 let button = makeButton(title: option.label, destructive: option.destructive,
                                         busy: busy, cornerRadius: 8)
                 let captured = index
-                button.addAction(UIAction { [weak self] _ in self?.onOption?(captured) },
-                                 for: .touchUpInside)
+                button.addAction(UIAction { _ in onOption(captured) }, for: .touchUpInside)
                 row.addArrangedSubview(button)
                 index += 1
             }
@@ -1281,7 +1294,7 @@ final class ApprovalCell: UITableViewCell {
         }
         let abandon = makeButton(title: "稍后处理 · 继续对话", destructive: false,
                                  busy: busy, cornerRadius: 17)
-        abandon.addAction(UIAction { [weak self] _ in self?.onAbandon?() }, for: .touchUpInside)
+        abandon.addAction(UIAction { _ in onAbandon() }, for: .touchUpInside)
         buttonsStack.addArrangedSubview(abandon)
     }
 
@@ -1298,6 +1311,15 @@ final class ApprovalCell: UITableViewCell {
         button.isEnabled = !busy
         button.alpha = busy ? 0.4 : 1
         return button
+    }
+}
+
+struct ChatDraft {
+    let text: String
+    let files: [UploadAttachment]
+
+    func canRestore(after state: MessageState?, importing: Bool) -> Bool {
+        state == .failed && text.isEmpty && files.isEmpty && !importing
     }
 }
 
@@ -1324,22 +1346,30 @@ enum AttachmentReader {
 /// A store notification can also lag behind the write that triggered it.
 struct ChatReadState {
     var displayed: Account?
-    private var isVisible = false
+    var isVisible = false
     private enum Skip: Error { case stale }
 
-    mutating func setVisible(_ visible: Bool, in store: AccountStore, onError: (String) -> Void) {
-        guard visible != isVisible else { return }
-        isVisible = visible
-        guard let snapshot = displayed, snapshot.unreadCount > 0 else { return }
+    mutating func markDisplayed(_ indices: Set<Int>, in store: AccountStore, onError: (String) -> Void) {
+        guard isVisible, let snapshot = displayed, !snapshot.unreadMessageIds.isEmpty else { return }
+        let visibleIds = indices.compactMap { index -> String? in
+            guard snapshot.messages.indices.contains(index), snapshot.messages[index].role == "assistant" else {
+                return nil
+            }
+            return snapshot.messages[index].serverId
+        }
+        let read = snapshot.unreadMessageIds.intersection(visibleIds)
+        guard !read.isEmpty else { return }
         do {
-            try store.update(id: snapshot.id) { current in
+            let saved = try store.update(id: snapshot.id) { current in
                 // Compare and clear under the same lock as sync. Throwing skips
                 // both the file write and the notification for a stale receipt.
                 guard current.unreadCount == snapshot.unreadCount,
+                      current.unreadMessageIds == snapshot.unreadMessageIds,
                       current.messages == snapshot.messages else { throw Skip.stale }
-                current.unreadCount = 0
+                current.unreadMessageIds.subtract(read)
+                current.unreadCount = current.unreadMessageIds.count
             }
-            displayed?.unreadCount = 0
+            displayed = saved
         } catch Skip.stale {
             return
         } catch {

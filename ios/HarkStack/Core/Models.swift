@@ -182,10 +182,11 @@ struct Account: Codable, Equatable {
     var muted: Bool = false
     var unreadCount: Int = 0
     var lastReadMs: UInt64 = 0
+    var unreadMessageIds: Set<String> = []
 
     enum CodingKeys: String, CodingKey {
         case id, alias, email, subject, expired, quota, messages, threadUrl, approval
-        case pinned, muted, unreadCount, lastReadMs
+        case pinned, muted, unreadCount, lastReadMs, unreadMessageIds
     }
     init(id: String, alias: String, email: String, subject: String, expired: Bool,
          quota: QuotaDetail?, messages: [ChatMessage], threadUrl: String?, approval: ApprovalRequest?) {
@@ -208,5 +209,11 @@ struct Account: Codable, Equatable {
         muted = try c.decodeIfPresent(Bool.self, forKey: .muted) ?? false
         unreadCount = try c.decodeIfPresent(Int.self, forKey: .unreadCount) ?? 0
         lastReadMs = try c.decodeIfPresent(UInt64.self, forKey: .lastReadMs) ?? 0
+        if let ids = try c.decodeIfPresent(Set<String>.self, forKey: .unreadMessageIds) {
+            unreadMessageIds = ids
+        } else if unreadCount > 0 {
+            unreadMessageIds = Set(messages.lazy.reversed().filter { $0.role == "assistant" }
+                .compactMap(\.serverId).prefix(unreadCount))
+        }
     }
 }
