@@ -94,6 +94,13 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        let appearance = UINavigationBarAppearance()
+        appearance.configureWithDefaultBackground()
+        appearance.backgroundColor = Theme.navBg
+        appearance.shadowColor = Theme.sep
+        appearance.titleTextAttributes = [.foregroundColor: Theme.text, .font: Theme.Font.title]
+        navigationController?.navigationBar.standardAppearance = appearance
+        navigationController?.navigationBar.scrollEdgeAppearance = appearance
         reload()
     }
 
