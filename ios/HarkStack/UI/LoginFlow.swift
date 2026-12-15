@@ -192,6 +192,7 @@ final class LoginChoicesView: UIView {
         label.textColor = Theme.text
         let chevron = UIImageView(image: UIImage(systemName: "chevron.forward", withConfiguration:
             UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+        chevron.contentMode = .scaleAspectFit
         chevron.tintColor = Theme.text3
         chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
         let contents = UIStackView(arrangedSubviews: [icon, label])
@@ -207,6 +208,8 @@ final class LoginChoicesView: UIView {
             button.heightAnchor.constraint(equalToConstant: Theme.Layout.actionHeight),
             icon.widthAnchor.constraint(equalToConstant: 30),
             icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
+            chevron.widthAnchor.constraint(equalToConstant: 8),
+            chevron.heightAnchor.constraint(equalToConstant: 13),
             contents.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 14),
             contents.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -14),
             contents.centerYAnchor.constraint(equalTo: button.centerYAnchor),

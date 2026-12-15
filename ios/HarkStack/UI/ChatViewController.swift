@@ -3,8 +3,7 @@ import PhotosUI
 import UniformTypeIdentifiers
 
 final class ChatViewController: UIViewController, UITableViewDataSource, UITableViewDelegate,
-                                UITextViewDelegate, UIImagePickerControllerDelegate,
-                                UINavigationControllerDelegate, UIDocumentPickerDelegate {
+                                UITextViewDelegate, PHPickerViewControllerDelegate, UIDocumentPickerDelegate {
     private let store: AccountStore
     private let accountId: String?
     private let legacyAccount: AccountStore.LegacyAccount?
@@ -255,28 +254,27 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func setupComposer() {
-        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
-        glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        glass.frame = composerBar.bounds
-        composerBar.addSubview(glass)
         view.addSubview(composerBar)
         composerBar.translatesAutoresizingMaskIntoConstraints = false
         composerBottom = composerBar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+
+        let verticalPadding: CGFloat = 7
+        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
+        Theme.round(glass, radius: Theme.Layout.composerRadius + verticalPadding)
+        glass.layer.borderWidth = Theme.Layout.pixel
+        glass.layer.borderColor = UIColor.white.withAlphaComponent(0.3).cgColor
+        composerBar.addSubview(glass)
+        glass.translatesAutoresizingMaskIntoConstraints = false
+        let safe = composerBar.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             composerBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             composerBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             composerBottom!,
             tableView.bottomAnchor.constraint(equalTo: composerBar.topAnchor),
-        ])
-        let hairline = UIView()
-        hairline.backgroundColor = Theme.sep
-        composerBar.addSubview(hairline)
-        hairline.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            hairline.leadingAnchor.constraint(equalTo: composerBar.leadingAnchor),
-            hairline.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor),
-            hairline.topAnchor.constraint(equalTo: composerBar.topAnchor),
-            hairline.heightAnchor.constraint(equalToConstant: Theme.Layout.pixel),
+            glass.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: Theme.Layout.bubbleEdge),
+            glass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -Theme.Layout.bubbleEdge),
+            glass.topAnchor.constraint(equalTo: composerBar.topAnchor),
+            glass.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -8),
         ])
 
         // Vertical stack: a hidden attachment strip collapses to zero
@@ -290,7 +288,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         composerStack.spacing = 6
         composerStack.addArrangedSubview(attachmentStrip)
         composerStack.addArrangedSubview(inputRow)
-        composerBar.addSubview(composerStack)
+        let content = glass.contentView
+        content.addSubview(composerStack)
         composerStack.translatesAutoresizingMaskIntoConstraints = false
 
         attachButton.setImage(UIImage(systemName: "paperclip", withConfiguration:
@@ -299,12 +298,10 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         attachButton.accessibilityLabel = "添加附件"
         attachButton.addAction(UIAction { [weak self] _ in self?.attachTapped() }, for: .touchUpInside)
 
-        // TG ChatTextInputPanelNode reference: a growing capsule and independent trailing action.
         inputField.font = Theme.Font.body
         inputField.textColor = Theme.text
         inputField.tintColor = Theme.accent
-        inputField.backgroundColor = Theme.composerBg
-        inputField.layer.cornerRadius = Theme.Layout.composerRadius
+        inputField.backgroundColor = .clear
         inputField.textContainer.lineFragmentPadding = 0
         inputField.textContainerInset = UIEdgeInsets(top: 9, left: 14, bottom: 8, right: 14)
         inputField.isScrollEnabled = false
@@ -332,11 +329,10 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         inputTrailing = inputField.trailingAnchor.constraint(equalTo: inputRow.trailingAnchor, constant: -8)
         sendWidth = sendButton.widthAnchor.constraint(equalToConstant: Theme.Layout.touchTarget)
         NSLayoutConstraint.activate([
-            composerStack.leadingAnchor.constraint(equalTo: composerBar.safeAreaLayoutGuide.leadingAnchor, constant: 4),
-            composerStack.trailingAnchor.constraint(equalTo: composerBar.safeAreaLayoutGuide.trailingAnchor, constant: -4),
-            composerStack.topAnchor.constraint(equalTo: composerBar.topAnchor, constant: 7),
-            composerStack.bottomAnchor.constraint(
-                equalTo: composerBar.safeAreaLayoutGuide.bottomAnchor, constant: -7),
+            composerStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
+            composerStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
+            composerStack.topAnchor.constraint(equalTo: content.topAnchor, constant: verticalPadding),
+            composerStack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -verticalPadding),
             attachButton.leadingAnchor.constraint(equalTo: inputRow.leadingAnchor),
             attachButton.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor, constant: 3),
             attachButton.widthAnchor.constraint(equalToConstant: Theme.Layout.touchTarget),
@@ -851,21 +847,24 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func attachTapped() {
-        let sheet = SheetViewController(title: "添加附件")
-        sheet.addAction(title: "照片", symbol: "photo", style: .normal) { [weak self, weak sheet] in
-            sheet?.dismiss(animated: true) {
-                let picker = UIImagePickerController()
-                picker.sourceType = .photoLibrary
+        inputField.resignFirstResponder()
+        let sheet = AttachmentPickerViewController.sheet { [weak self] choice in
+            guard let self else { return }
+            switch choice {
+            case .photo(let image):
+                self.importPhoto { image }
+            case .library:
+                var configuration = PHPickerConfiguration()
+                configuration.filter = .images
+                configuration.selectionLimit = 1
+                let picker = PHPickerViewController(configuration: configuration)
                 picker.delegate = self
-                self?.present(picker, animated: true)
-            }
-        }
-        sheet.addAction(title: "文件", symbol: "folder", style: .normal) { [weak self, weak sheet] in
-            sheet?.dismiss(animated: true) {
+                self.present(picker, animated: true)
+            case .files:
                 let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item])
                 picker.delegate = self
                 picker.allowsMultipleSelection = true
-                self?.present(picker, animated: true)
+                self.present(picker, animated: true)
             }
         }
         present(sheet, animated: true)
@@ -928,18 +927,25 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         updateSendButton()
     }
 
-    func imagePickerController(_ picker: UIImagePickerController,
-                               didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
-        guard let image = info[.originalImage] as? UIImage else {
-            Toast.show("无法读取附件", isError: true, in: view)
-            return
+        guard let provider = results.first?.itemProvider else { return }
+        importPhoto {
+            await withCheckedContinuation { continuation in
+                provider.loadObject(ofClass: UIImage.self) { object, _ in
+                    continuation.resume(returning: object as? UIImage)
+                }
+            }
         }
+    }
+
+    private func importPhoto(_ loadImage: @escaping () async -> UIImage?) {
         importing = true
         Task {
             defer { importing = false }
+            let image = await loadImage()
             let data = await Task.detached(priority: .userInitiated) {
-                image.jpegData(compressionQuality: 0.85)
+                image?.jpegData(compressionQuality: 0.85)
             }.value
             guard let data else {
                 Toast.show("无法读取附件", isError: true, in: view)

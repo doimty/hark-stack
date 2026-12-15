@@ -252,7 +252,6 @@ final class MessageCell: UITableViewCell {
         let mediaOnly = !message.media.isEmpty && message.content.isEmpty
         let photoStatus = mediaOnly && message.media.last?.kind == "image"
         textTop.constant = mediaOnly ? 0 : Theme.Layout.bubblePadding.top
-        textBottom.constant = mediaOnly ? -4 : -Theme.Layout.bubblePadding.bottom
 
         // Text with links / finder highlight
         textView.attributedText = Self.attributedText(message.content, highlight: highlight)
@@ -283,7 +282,7 @@ final class MessageCell: UITableViewCell {
             } else {
                 let file = UIStackView(arrangedSubviews: [item])
                 file.isLayoutMarginsRelativeArrangement = true
-                let inset = mediaOnly && index == message.media.count - 1 ? statusSpace : 0
+                let inset = mediaOnly && index == message.media.count - 1 ? statusSpace.width : 0
                 file.layoutMargins = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8 + inset)
                 mediaStack.addArrangedSubview(file)
             }
@@ -294,9 +293,10 @@ final class MessageCell: UITableViewCell {
         measure(for: rowWidth)
     }
 
-    private var statusSpace: CGFloat {
-        guard !status.isHidden else { return 0 }
-        return ceil(status.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width) + 8
+    private var statusSpace: CGSize {
+        guard !status.isHidden else { return .zero }
+        let size = status.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        return CGSize(width: ceil(size.width) + 8, height: ceil(size.height))
     }
 
     override func systemLayoutSizeFitting(_ targetSize: CGSize,
@@ -322,31 +322,32 @@ final class MessageCell: UITableViewCell {
         let minimum = mediaStack.isHidden ? 44 : min(248, limit)
         let reserve = statusSpace
         guard !textView.isHidden else {
-            bubbleWidth.constant = max(minimum, reserve + padding)
+            bubbleWidth.constant = max(minimum, reserve.width + padding)
             textHeight.constant = mediaStack.isHidden ? ceil(Theme.Font.body.lineHeight) : 0
+            textBottom.constant = mediaStack.isHidden ? -Theme.Layout.bubblePadding.bottom : -4
             return
         }
 
         let container = textView.textContainer
         let manager = textView.layoutManager
+        func lastLineEnd() -> CGFloat {
+            let count = manager.numberOfGlyphs
+            guard count > 0 else { return 0 }
+            return manager.lineFragmentUsedRect(forGlyphAt: count - 1, effectiveRange: nil).maxX
+        }
+
         let available = max(1, limit - padding)
-        container.exclusionPaths = []
         container.size = CGSize(width: available, height: .greatestFiniteMagnitude)
         manager.ensureLayout(for: container)
         let used = manager.usedRect(for: container)
-        let last = manager.numberOfGlyphs > 0
-            ? manager.lineFragmentUsedRect(forGlyphAt: manager.numberOfGlyphs - 1, effectiveRange: nil) : .zero
-        let desired = ceil(max(used.maxX, last.maxX + reserve))
+        let desired = ceil(max(used.maxX, lastLineEnd() + reserve.width))
         let bodyWidth = min(available, max(minimum - padding, desired))
-        if last.maxX + reserve > available {
-            let cutout = CGRect(x: available - reserve, y: last.minY + 1,
-                                width: reserve, height: last.height * 3)
-            container.exclusionPaths = [UIBezierPath(rect: cutout)]
-        }
         container.size = CGSize(width: bodyWidth, height: .greatestFiniteMagnitude)
         manager.ensureLayout(for: container)
+        let needsStatusRow = lastLineEnd() + reserve.width > bodyWidth
         bubbleWidth.constant = bodyWidth + padding
         textHeight.constant = ceil(manager.usedRect(for: container).height)
+        textBottom.constant = -Theme.Layout.bubblePadding.bottom - (needsStatusRow ? reserve.height : 0)
     }
 
     private func makeMediaView(_ media: MediaAttachment, cookieHeader: String?) -> UIView {

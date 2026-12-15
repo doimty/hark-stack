@@ -31,7 +31,7 @@ enum Theme {
         static let textInset = avatarInset + avatar + 12
 
         // TG ChatMessageBubbleItemNode: merge only the sender side of adjacent bubbles.
-        static let bubbleFraction: CGFloat = 0.78
+        static let bubbleFraction: CGFloat = 0.72
         static let bubbleEdge: CGFloat = 12
         static let bubbleRadius: CGFloat = 18
         static let joinedRadius: CGFloat = 6

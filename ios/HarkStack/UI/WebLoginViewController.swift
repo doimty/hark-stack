@@ -110,8 +110,9 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         config.userContentController.add(self, name: "harkJsError")
         config.userContentController.add(self, name: "harkLoginEvent")
 
-        webView = WKWebView(frame: view.bounds, configuration: config)
-        webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView = WKWebView(frame: .zero, configuration: config)
+        webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.isOpaque = false
         webView.backgroundColor = Theme.bg
         webView.scrollView.keyboardDismissMode = .interactive
@@ -120,6 +121,12 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         view.addSubview(webView)
+        NSLayoutConstraint.activate([
+            webView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            webView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            webView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            webView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
 
         statusLabel.font = Theme.Font.detail
         statusLabel.textColor = .white
