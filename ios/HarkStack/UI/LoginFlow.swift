@@ -118,18 +118,21 @@ enum LoginFlow {
 final class LoginChoicesView: UIView {
     var onLogin: ((String) -> Void)?
     var onProxy: (() -> Void)?
-    private let googleButton = UIButton(type: .system)
-    private let appleButton = UIButton(type: .system)
-    private let emailButton = UIButton(type: .system)
-    private let proxyRow = UIButton(type: .system)
+    private let googleButton = PressButton(frame: .zero)
+    private let appleButton = PressButton(frame: .zero)
+    private let emailButton = PressButton(frame: .zero)
+    private let proxyRow = PressButton(frame: .zero)
     private let noteLabel = UILabel()
     private let proxyValueLabel = UILabel()
+    private let rowColor: UIColor
+    private let note = "登录信息保存在本机钥匙串。若无法连接 Hark，请检查代理或 VPN。"
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
+    init(onWelcomePage: Bool) {
+        rowColor = onWelcomePage ? Theme.field : Theme.sheetCell
+        super.init(frame: .zero)
         let stack = UIStackView()
         stack.axis = .vertical
-        stack.spacing = 10
+        stack.spacing = 14
         addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -139,74 +142,88 @@ final class LoginChoicesView: UIView {
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
 
-        stylePrimary(googleButton, title: "使用 Google 登录")
-        styleAlt(appleButton, title: "使用 Apple 登录")
-        styleAlt(emailButton, title: "使用邮箱登录")
+        // TG ItemListActionItem reference: matched icon boxes, inset rules, full-width tap targets.
+        styleRow(googleButton, title: "使用 Google 登录", symbol: "g.circle.fill", tint: .systemBlue)
+        styleRow(appleButton, title: "使用 Apple 登录", symbol: "apple.logo", tint: Theme.text)
+        styleRow(emailButton, title: "使用邮箱登录", symbol: "envelope.fill", tint: .systemTeal)
         googleButton.addAction(UIAction { [weak self] _ in self?.onLogin?("google") }, for: .touchUpInside)
         appleButton.addAction(UIAction { [weak self] _ in self?.onLogin?("apple") }, for: .touchUpInside)
         emailButton.addAction(UIAction { [weak self] _ in self?.onLogin?("email") }, for: .touchUpInside)
-        stack.addArrangedSubview(googleButton)
-        stack.addArrangedSubview(appleButton)
-        stack.addArrangedSubview(emailButton)
+        let providers = UIStackView(arrangedSubviews: [googleButton, appleButton, emailButton])
+        providers.axis = .vertical
+        Theme.round(providers)
+        stack.addArrangedSubview(providers)
 
-        proxyRow.backgroundColor = Theme.field
-        proxyRow.layer.cornerRadius = 14
-        proxyRow.heightAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
-        let proxyTitle = UILabel()
-        proxyTitle.text = "网络代理"
-        proxyTitle.font = .systemFont(ofSize: 17)
-        proxyTitle.textColor = Theme.text
-        proxyValueLabel.font = .systemFont(ofSize: 15)
+        proxyValueLabel.font = Theme.Font.detail
         proxyValueLabel.textColor = Theme.text2
         proxyValueLabel.textAlignment = .right
-        proxyValueLabel.lineBreakMode = .byTruncatingTail
-        let chevron = UIImageView(image: UIImage(systemName: "chevron.right"))
-        chevron.tintColor = Theme.text3
-        chevron.contentMode = .scaleAspectFit
-        for sub in [proxyTitle, proxyValueLabel, chevron] {
-            proxyRow.addSubview(sub)
-            sub.translatesAutoresizingMaskIntoConstraints = false
-            sub.isUserInteractionEnabled = false
-        }
-        NSLayoutConstraint.activate([
-            proxyTitle.leadingAnchor.constraint(equalTo: proxyRow.leadingAnchor, constant: 14),
-            proxyTitle.centerYAnchor.constraint(equalTo: proxyRow.centerYAnchor),
-            proxyValueLabel.leadingAnchor.constraint(greaterThanOrEqualTo: proxyTitle.trailingAnchor, constant: 8),
-            proxyValueLabel.trailingAnchor.constraint(equalTo: chevron.leadingAnchor, constant: -6),
-            proxyValueLabel.centerYAnchor.constraint(equalTo: proxyRow.centerYAnchor),
-            chevron.trailingAnchor.constraint(equalTo: proxyRow.trailingAnchor, constant: -12),
-            chevron.centerYAnchor.constraint(equalTo: proxyRow.centerYAnchor),
-            chevron.widthAnchor.constraint(equalToConstant: 12),
-        ])
+        proxyValueLabel.lineBreakMode = .byTruncatingMiddle
+        proxyValueLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        styleRow(proxyRow, title: "网络代理", symbol: "globe", tint: .systemIndigo, detail: proxyValueLabel)
+        Theme.round(proxyRow)
         proxyRow.addAction(UIAction { [weak self] _ in self?.onProxy?() }, for: .touchUpInside)
         stack.addArrangedSubview(proxyRow)
 
-        noteLabel.text = "通过网页登录，登录信息保存在本机钥匙串。连不上 Hark 时先检查系统代理或 VPN。"
-        noteLabel.font = .systemFont(ofSize: 13)
+        noteLabel.text = note
+        noteLabel.font = Theme.Font.caption
         noteLabel.textColor = Theme.text2
         noteLabel.textAlignment = .center
         noteLabel.numberOfLines = 0
         stack.addArrangedSubview(noteLabel)
-        stack.setCustomSpacing(16, after: proxyRow)
+        stack.setCustomSpacing(10, after: proxyRow)
         refreshProxyValue()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private func stylePrimary(_ button: UIButton, title: String) {
-        button.setTitle(title, for: .normal)
-        button.setTitleColor(.white, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
-        button.backgroundColor = Theme.accent
-        button.layer.cornerRadius = 14
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
-    }
-    private func styleAlt(_ button: UIButton, title: String) {
-        button.setTitle(title, for: .normal)
-        button.setTitleColor(Theme.accent, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 17, weight: .semibold)
-        button.backgroundColor = Theme.field
-        button.layer.cornerRadius = 14
-        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 52).isActive = true
+    private func styleRow(_ button: PressButton, title: String, symbol: String, tint: UIColor,
+                          detail: UILabel? = nil) {
+        button.accessibilityLabel = title
+        button.backgroundColor = rowColor
+        button.pressedFill = Theme.cellPress
+        let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration:
+            UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)))
+        icon.contentMode = .center
+        icon.tintColor = symbol == "apple.logo" ? Theme.bg : .white
+        icon.backgroundColor = tint
+        Theme.round(icon, radius: 7)
+        let label = UILabel()
+        label.text = title
+        label.font = Theme.Font.body
+        label.textColor = Theme.text
+        let chevron = UIImageView(image: UIImage(systemName: "chevron.forward", withConfiguration:
+            UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+        chevron.tintColor = Theme.text3
+        chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let contents = UIStackView(arrangedSubviews: [icon, label])
+        contents.alignment = .center
+        contents.spacing = 8
+        contents.setCustomSpacing(12, after: icon)
+        if let detail { contents.addArrangedSubview(detail) }
+        contents.addArrangedSubview(chevron)
+        contents.isUserInteractionEnabled = false
+        button.addSubview(contents)
+        contents.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            button.heightAnchor.constraint(equalToConstant: Theme.Layout.actionHeight),
+            icon.widthAnchor.constraint(equalToConstant: 30),
+            icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
+            contents.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 14),
+            contents.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -14),
+            contents.centerYAnchor.constraint(equalTo: button.centerYAnchor),
+        ])
+        if button === googleButton || button === appleButton {
+            let rule = UIView()
+            rule.backgroundColor = Theme.sep
+            rule.isUserInteractionEnabled = false
+            button.addSubview(rule)
+            rule.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                rule.leadingAnchor.constraint(equalTo: label.leadingAnchor),
+                rule.trailingAnchor.constraint(equalTo: button.trailingAnchor),
+                rule.heightAnchor.constraint(equalToConstant: Theme.Layout.pixel),
+                rule.bottomAnchor.constraint(equalTo: button.bottomAnchor),
+            ])
+        }
     }
 
     func refreshProxyValue() {
@@ -216,6 +233,7 @@ final class LoginChoicesView: UIView {
         } else {
             proxyValueLabel.text = "未设置（系统代理）"
         }
+        proxyRow.accessibilityValue = proxyValueLabel.text
     }
 
     func setBusy(_ busy: Bool) {
@@ -223,8 +241,6 @@ final class LoginChoicesView: UIView {
             button.isEnabled = !busy
             button.alpha = busy ? 0.4 : 1
         }
-        noteLabel.text = busy
-            ? "请在登录窗口完成登录…"
-            : "通过网页登录，登录信息保存在本机钥匙串。连不上 Hark 时先检查系统代理或 VPN。"
+        noteLabel.text = busy ? "请在登录窗口完成登录…" : note
     }
 }

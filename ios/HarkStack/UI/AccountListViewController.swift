@@ -2,7 +2,7 @@ import UIKit
 
 /// TG-style chat list: 54pt gradient avatars, name + time right-aligned,
 /// one-line preview with sender prefix, unread badge pill, pin/mute states,
-/// swipe actions (pin/mute/rename/export/delete), separator inset to avatar.
+/// swipe actions (pin/mute/rename/export/delete), separator aligned with the title.
 final class AccountListViewController: UIViewController, UITableViewDataSource, UITableViewDelegate,
                                        UISearchResultsUpdating {
     private let store: AccountStore
@@ -15,7 +15,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     private lazy var busyTitleView: UIView = {
         let spinner = UIActivityIndicatorView(style: .medium)
         spinner.startAnimating()
-        busyLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        busyLabel.font = Theme.Font.title
         busyLabel.textColor = Theme.text
         let stack = UIStackView(arrangedSubviews: [spinner, busyLabel])
         stack.spacing = 6
@@ -35,6 +35,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         super.viewDidLoad()
         title = "对话"
         navigationItem.backButtonTitle = "对话"
+        navigationItem.backButtonDisplayMode = .minimal
         view.backgroundColor = Theme.bg
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .add, target: self, action: #selector(addTapped))
@@ -44,6 +45,8 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         searchController.obscuresBackgroundDuringPresentation = false
         searchController.searchBar.placeholder = "搜索"
         searchController.searchBar.accessibilityLabel = "搜索账号"
+        searchController.searchBar.searchTextField.font = Theme.Font.body
+        searchController.searchBar.searchTextField.backgroundColor = .tertiarySystemFill
         navigationItem.searchController = searchController
         definesPresentationContext = true
 
@@ -51,10 +54,13 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         tableView.delegate = self
         tableView.register(AccountCell.self, forCellReuseIdentifier: "account")
         tableView.register(AccountRowCell.self, forCellReuseIdentifier: "plain")
-        tableView.separatorInset = UIEdgeInsets(top: 0, left: 76, bottom: 0, right: 0)
+        tableView.separatorInsetReference = .fromCellEdges
+        tableView.separatorInset = UIEdgeInsets(top: 0, left: Theme.Layout.textInset, bottom: 0, right: 0)
         tableView.separatorColor = Theme.sep
         tableView.backgroundColor = Theme.bg
-        tableView.rowHeight = 72
+        tableView.rowHeight = Theme.Layout.rowHeight
+        tableView.sectionHeaderTopPadding = 0
+        tableView.keyboardDismissMode = .onDrag
         let refresh = UIRefreshControl()
         refresh.addTarget(self, action: #selector(pullRefresh), for: .valueChanged)
         tableView.refreshControl = refresh
@@ -133,44 +139,58 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     private func showWelcome() {
         tableView.isHidden = true
         if welcomeView != nil { return }
-        let container = UIView()
+        let container = UIScrollView()
+        container.contentInsetAdjustmentBehavior = .never
         container.backgroundColor = Theme.bg
         view.addSubview(container)
         container.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            container.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            container.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            container.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             container.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            container.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            container.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
         ])
         let wave = WaveView()
         let heading = UILabel()
         heading.text = "登录 Hark"
-        heading.font = .systemFont(ofSize: 32, weight: .bold)
+        heading.font = Theme.Font.heading
         heading.textColor = Theme.text
         heading.textAlignment = .center
+        heading.accessibilityTraits = .header
         let paragraph = UILabel()
         paragraph.text = "在账号间切换，查看每日和每月额度。\n每个账号的对话单独保存。"
-        paragraph.font = .systemFont(ofSize: 16)
+        paragraph.font = Theme.Font.preview
         paragraph.textColor = Theme.text2
         paragraph.textAlignment = .center
         paragraph.numberOfLines = 0
-        let choices = LoginChoicesView()
+        let choices = LoginChoicesView(onWelcomePage: true)
         choices.onLogin = { [weak self] provider in self?.startLogin(provider: provider, existingId: nil) }
         choices.onProxy = { [weak self] in self?.showProxySheet() }
         loginChoices = choices
 
         let stack = UIStackView(arrangedSubviews: [wave, heading, paragraph, choices])
         stack.axis = .vertical
-        stack.spacing = 18
-        stack.setCustomSpacing(30, after: wave)
+        stack.spacing = 8
+        stack.setCustomSpacing(20, after: wave)
+        stack.setCustomSpacing(28, after: paragraph)
         container.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = container.contentLayoutGuide
+        let frame = container.frameLayoutGuide
+        let preferredWidth = stack.widthAnchor.constraint(equalTo: frame.widthAnchor, constant: -40)
+        preferredWidth.priority = .defaultHigh
+        let preferredHeight = content.heightAnchor.constraint(equalTo: frame.heightAnchor)
+        preferredHeight.priority = .defaultLow
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 28),
-            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -28),
-            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 48),
-            wave.heightAnchor.constraint(equalToConstant: 110),
+            content.widthAnchor.constraint(equalTo: frame.widthAnchor),
+            preferredHeight,
+            stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: frame.widthAnchor, constant: -40),
+            preferredWidth,
+            stack.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor, constant: 24),
+            wave.heightAnchor.constraint(equalToConstant: 84),
         ])
         welcomeView = container
     }
@@ -185,8 +205,8 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     func showLoginSheet(existingId: String?, title: String,
                         from presenter: UIViewController? = nil) {
         let host = presenter ?? self
-        let sheet = SheetViewController(title: title)
-        let choices = LoginChoicesView()
+        let sheet = SheetViewController(title: title, subtitle: "选择登录方式")
+        let choices = LoginChoicesView(onWelcomePage: false)
         choices.onLogin = { [weak self, weak sheet] provider in
             sheet?.dismiss(animated: true) {
                 self?.startLogin(provider: provider, existingId: existingId, from: host)
@@ -231,16 +251,17 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     private func showLoginFailure(_ error: HarkError, provider: String, existingId: String?,
                                   from presenter: UIViewController? = nil) {
         let host = presenter ?? self
-        let alert = UIAlertController(title: "登录失败", message: error.message,
-                                      preferredStyle: .alert)
+        let alert = Theme.alert(title: "登录失败", message: error.message)
         if provider == "email" {
             alert.addAction(UIAlertAction(title: "改用 Google 登录", style: .default) { [weak self] _ in
                 self?.startLogin(provider: "google", existingId: existingId, from: host)
             })
         }
-        alert.addAction(UIAlertAction(title: "重试", style: .default) { [weak self] _ in
+        let retry = UIAlertAction(title: "重试", style: .default) { [weak self] _ in
             self?.startLogin(provider: provider, existingId: existingId, from: host)
-        })
+        }
+        alert.addAction(retry)
+        alert.preferredAction = retry
         alert.addAction(UIAlertAction(title: "取消", style: .cancel))
         host.present(alert, animated: true)
     }
@@ -267,7 +288,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         let sheet = SheetViewController(title: "网络代理")
         let body = UILabel()
         body.text = "默认走系统代理/VPN。当前网络连不上 Hark 时可填入你的代理地址，留空为系统代理。修改立即生效。"
-        body.font = .systemFont(ofSize: 14)
+        body.font = Theme.Font.preview
         body.textColor = Theme.text2
         body.textAlignment = .center
         body.numberOfLines = 0
@@ -279,14 +300,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         field.autocorrectionType = .no
         field.spellCheckingType = .no
         field.keyboardType = .URL
-        field.font = .systemFont(ofSize: 17)
-        field.backgroundColor = Theme.bg
-        field.layer.cornerRadius = 10
-        field.layer.borderWidth = 0.5
-        field.layer.borderColor = Theme.sep.cgColor
-        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
-        field.leftViewMode = .always
-        field.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        Theme.styleField(field)
         let stack = UIStackView(arrangedSubviews: [body, field])
         stack.axis = .vertical
         stack.spacing = 14
@@ -382,9 +396,10 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
             let cell = tableView.dequeueReusableCell(withIdentifier: "plain", for: indexPath) as! AccountRowCell
             cell.targetID = row.targetID
             let login = row.targetID != nil
+            cell.backgroundColor = Theme.bg
             cell.textLabel?.text = login ? "登录 Hark" : "没有匹配的账号"
             cell.textLabel?.textColor = login ? Theme.accent : Theme.text2
-            cell.textLabel?.font = .systemFont(ofSize: 17, weight: login ? .semibold : .regular)
+            cell.textLabel?.font = login ? Theme.Font.title : Theme.Font.body
             cell.textLabel?.textAlignment = .center
             cell.selectionStyle = login ? .default : .none
             return cell
@@ -472,14 +487,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         let field = UITextField()
         field.text = Format.accountTitle(account)
         field.accessibilityLabel = "账号备注"
-        field.font = .systemFont(ofSize: 17)
-        field.backgroundColor = Theme.bg
-        field.layer.cornerRadius = 10
-        field.layer.borderWidth = 0.5
-        field.layer.borderColor = Theme.sep.cgColor
-        field.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 12, height: 1))
-        field.leftViewMode = .always
-        field.heightAnchor.constraint(equalToConstant: 48).isActive = true
+        Theme.styleField(field)
         sheet.setContent(field)
         sheet.addAction(title: "保存", style: .strong) { [weak sheet] in
             guard let sheet else { return }
@@ -503,9 +511,11 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         let textView = UITextView()
         textView.text = text
         textView.isEditable = false
-        textView.font = .systemFont(ofSize: 14)
-        textView.backgroundColor = Theme.bg
-        textView.layer.cornerRadius = 10
+        textView.font = Theme.Font.detail
+        textView.textContainerInset = UIEdgeInsets(top: 14, left: 11, bottom: 14, right: 11)
+        textView.backgroundColor = Theme.sheetCell
+        textView.textColor = Theme.text
+        Theme.round(textView)
         textView.accessibilityLabel = "对话文本"
         textView.heightAnchor.constraint(equalToConstant: 280).isActive = true
         sheet.setContent(textView)
@@ -521,7 +531,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         let sheet = SheetViewController(title: "移除这个账号？")
         let body = UILabel()
         body.text = "将删除「\(Format.accountTitle(account))」在本机的登录信息和对话，不可撤销。不会删除 Hark 服务器上的对话。"
-        body.font = .systemFont(ofSize: 14)
+        body.font = Theme.Font.preview
         body.textColor = Theme.text2
         body.textAlignment = .center
         body.numberOfLines = 0
@@ -554,74 +564,76 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     }
 }
 
-/// TG chat-list row.
 final class AccountCell: AccountRowCell {
     private let avatar = AvatarView()
     private let nameLabel = UILabel()
     private let timeLabel = UILabel()
     private let previewLabel = UILabel()
-    private let badgeLabel = UILabel()
-    private let pinIcon = UIImageView(image: UIImage(systemName: "pin.fill"))
-    private let muteIcon = UIImageView(image: UIImage(systemName: "speaker.slash.fill"))
+    private let badge = InsetLabel(insets: UIEdgeInsets(top: 0, left: 5, bottom: 0, right: 5))
+    private let pinIcon = UIImageView(image: UIImage(systemName: "pin.fill", withConfiguration:
+        UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
+    private let muteIcon = UIImageView(image: UIImage(systemName: "speaker.slash.fill", withConfiguration:
+        UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
     private let spinner = UIActivityIndicatorView(style: .medium)
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         backgroundColor = Theme.bg
-        selectedBackgroundView = UIView()
-        selectedBackgroundView?.backgroundColor = Theme.cellPress
+        isAccessibilityElement = true
+        accessibilityTraits = .button
 
-        nameLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        nameLabel.font = Theme.Font.title
         nameLabel.textColor = Theme.text
         nameLabel.lineBreakMode = .byTruncatingTail
-        timeLabel.font = .systemFont(ofSize: 14)
+        timeLabel.font = Theme.Font.caption
         timeLabel.textColor = Theme.text2
-        timeLabel.textAlignment = .right
-        previewLabel.font = .systemFont(ofSize: 15)
+        timeLabel.textAlignment = .natural
+        timeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        previewLabel.font = Theme.Font.preview
         previewLabel.textColor = Theme.text2
         previewLabel.numberOfLines = 1
         previewLabel.lineBreakMode = .byTruncatingTail
-        badgeLabel.font = .systemFont(ofSize: 14, weight: .medium)
-        badgeLabel.textColor = .white
-        badgeLabel.textAlignment = .center
-        badgeLabel.layer.cornerRadius = 10
-        badgeLabel.clipsToBounds = true
-        pinIcon.tintColor = Theme.text3
+        badge.font = Theme.Font.badge
+        badge.textColor = .white
+        badge.textAlignment = .center
+        badge.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        badge.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
+        Theme.round(badge, radius: 10)
+        pinIcon.tintColor = Theme.accent
         muteIcon.tintColor = Theme.text3
         pinIcon.contentMode = .scaleAspectFit
         muteIcon.contentMode = .scaleAspectFit
+        pinIcon.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
+        muteIcon.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
+        spinner.setContentHuggingPriority(.defaultHigh, for: .horizontal)
 
-        for sub in [avatar, nameLabel, timeLabel, previewLabel, badgeLabel, pinIcon, muteIcon, spinner] {
+        let identity = UIStackView(arrangedSubviews: [nameLabel, pinIcon, muteIcon])
+        identity.alignment = .center
+        identity.spacing = 5
+        let summary = UIStackView(arrangedSubviews: [previewLabel, badge, spinner])
+        summary.alignment = .center
+        summary.spacing = 8
+        let badgeWidth = badge.widthAnchor.constraint(greaterThanOrEqualToConstant: 20)
+        badgeWidth.priority = UILayoutPriority(999)
+        for sub in [avatar, identity, timeLabel, summary] {
             contentView.addSubview(sub)
             sub.translatesAutoresizingMaskIntoConstraints = false
         }
         NSLayoutConstraint.activate([
-            avatar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
+            avatar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Theme.Layout.avatarInset),
             avatar.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            avatar.widthAnchor.constraint(equalToConstant: 54),
-            avatar.heightAnchor.constraint(equalToConstant: 54),
-            nameLabel.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 12),
-            nameLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
-            nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: pinIcon.leadingAnchor, constant: -4),
-            pinIcon.centerYAnchor.constraint(equalTo: nameLabel.centerYAnchor),
-            pinIcon.widthAnchor.constraint(equalToConstant: 14),
-            pinIcon.heightAnchor.constraint(equalToConstant: 14),
-            muteIcon.leadingAnchor.constraint(equalTo: pinIcon.trailingAnchor, constant: 3),
-            muteIcon.centerYAnchor.constraint(equalTo: nameLabel.centerYAnchor),
-            muteIcon.widthAnchor.constraint(equalToConstant: 14),
-            muteIcon.heightAnchor.constraint(equalToConstant: 14),
-            timeLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            timeLabel.centerYAnchor.constraint(equalTo: nameLabel.centerYAnchor),
-            timeLabel.leadingAnchor.constraint(greaterThanOrEqualTo: muteIcon.trailingAnchor, constant: 8),
-            previewLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
-            previewLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 3),
-            previewLabel.trailingAnchor.constraint(lessThanOrEqualTo: badgeLabel.leadingAnchor, constant: -8),
-            badgeLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            badgeLabel.centerYAnchor.constraint(equalTo: previewLabel.centerYAnchor),
-            badgeLabel.heightAnchor.constraint(equalToConstant: 20),
-            badgeLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 20),
-            spinner.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            spinner.centerYAnchor.constraint(equalTo: previewLabel.centerYAnchor),
+            avatar.widthAnchor.constraint(equalToConstant: Theme.Layout.avatar),
+            avatar.heightAnchor.constraint(equalTo: avatar.widthAnchor),
+            identity.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Theme.Layout.textInset),
+            identity.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: -12),
+            identity.trailingAnchor.constraint(lessThanOrEqualTo: timeLabel.leadingAnchor, constant: -8),
+            timeLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -Theme.Layout.pageInset),
+            timeLabel.firstBaselineAnchor.constraint(equalTo: nameLabel.firstBaselineAnchor),
+            summary.leadingAnchor.constraint(equalTo: identity.leadingAnchor),
+            summary.trailingAnchor.constraint(equalTo: timeLabel.trailingAnchor),
+            summary.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: 12),
+            badge.heightAnchor.constraint(equalToConstant: 20),
+            badgeWidth,
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -635,59 +647,52 @@ final class AccountCell: AccountRowCell {
         let lastMs = account.messages.map(\.createdAtMs).max() ?? 0
         timeLabel.text = Format.listTime(lastMs)
         timeLabel.textColor = (account.unreadCount > 0 && !account.muted) ? Theme.accent : Theme.text2
+        previewLabel.font = Theme.Font.preview
+        previewLabel.textColor = Theme.text2
 
         // Preview priority: approval > expired > busy > last message > quota.
         if account.approval != nil {
             previewLabel.text = "待确认请求"
             previewLabel.textColor = Theme.accent
-            previewLabel.font = .systemFont(ofSize: 15, weight: .medium)
+            previewLabel.font = Theme.Font.emphasis
         } else if account.expired {
             previewLabel.text = "登录已过期"
             previewLabel.textColor = Theme.danger
-            previewLabel.font = .systemFont(ofSize: 15)
         } else if busy == .send {
             previewLabel.text = "正在回复…"
             previewLabel.textColor = Theme.accent
-            previewLabel.font = .systemFont(ofSize: 15, weight: .medium)
+            previewLabel.font = Theme.Font.emphasis
         } else if let last = account.messages.last, !last.content.isEmpty {
             let prefix = last.isUser ? "你: " : ""
             let firstLine = last.content.split(separator: "\n").first.map(String.init) ?? last.content
             previewLabel.text = prefix + String(firstLine.prefix(60))
-            previewLabel.textColor = Theme.text2
-            previewLabel.font = .systemFont(ofSize: 15)
         } else if let quota = Format.quotaSummary(account.quota) {
             previewLabel.text = quota
-            previewLabel.textColor = Theme.text2
-            previewLabel.font = .systemFont(ofSize: 15)
         } else {
             previewLabel.text = "暂未获取额度"
-            previewLabel.textColor = Theme.text2
-            previewLabel.font = .systemFont(ofSize: 15)
         }
 
         spinner.stopAnimating()
         spinner.isHidden = true
-        badgeLabel.isHidden = false
+        badge.isHidden = false
         if account.expired {
-            badgeLabel.text = "!"
-            badgeLabel.font = .systemFont(ofSize: 14, weight: .bold)
-            badgeLabel.backgroundColor = Theme.danger
+            badge.text = "!"
+            badge.backgroundColor = Theme.danger
         } else if account.approval != nil {
-            badgeLabel.text = "1"
-            badgeLabel.font = .systemFont(ofSize: 14, weight: .medium)
-            badgeLabel.backgroundColor = Theme.accent
+            badge.text = "1"
+            badge.backgroundColor = Theme.primaryFill
         } else if busy == .refresh {
-            badgeLabel.isHidden = true
+            badge.isHidden = true
             spinner.isHidden = false
             spinner.startAnimating()
         } else if account.unreadCount > 0 {
-            badgeLabel.text = account.unreadCount > 99 ? "99+" : "\(account.unreadCount)"
-            badgeLabel.font = .systemFont(ofSize: 14, weight: .medium)
-            badgeLabel.backgroundColor = account.muted ? Theme.badgeMuted : Theme.accent
+            badge.text = account.unreadCount > 99 ? "99+" : "\(account.unreadCount)"
+            badge.backgroundColor = account.muted ? Theme.badgeMuted : Theme.primaryFill
         } else {
-            badgeLabel.isHidden = true
+            badge.isHidden = true
         }
-        contentView.backgroundColor = account.pinned ? Theme.pinnedBg : Theme.bg
+        let unread = account.unreadCount > 0 ? "\(account.unreadCount) 条未读" : nil
+        updateAccessibility(pinned: account.pinned, muted: account.muted, unread: unread)
     }
 
     func configureLegacy(_ legacy: AccountStore.LegacyAccount) {
@@ -700,10 +705,16 @@ final class AccountCell: AccountRowCell {
         timeLabel.textColor = Theme.text2
         previewLabel.text = "旧版记录 · 只读"
         previewLabel.textColor = Theme.text2
-        previewLabel.font = .systemFont(ofSize: 15)
-        badgeLabel.isHidden = true
-        spinner.isHidden = true
-        contentView.backgroundColor = Theme.bg
+        previewLabel.font = Theme.Font.preview
+        badge.isHidden = true
+        spinner.stopAnimating()
+        updateAccessibility(pinned: false, muted: false, unread: nil)
+    }
+
+    private func updateAccessibility(pinned: Bool, muted: Bool, unread: String?) {
+        accessibilityLabel = nameLabel.text
+        accessibilityValue = [pinned ? "置顶" : nil, muted ? "静音" : nil, previewLabel.text, timeLabel.text, unread]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "，")
     }
 }
 
@@ -717,8 +728,9 @@ final class WaveView: UIView {
 
     override func draw(_ rect: CGRect) {
         let bars = 46
-        let barWidth: CGFloat = 4
-        let gap: CGFloat = 3
+        let unit = min(1, rect.width / 319)
+        let barWidth: CGFloat = 4 * unit
+        let gap: CGFloat = 3 * unit
         let totalWidth = CGFloat(bars) * barWidth + CGFloat(bars - 1) * gap
         var x = (rect.width - totalWidth) / 2
         for i in 0..<bars {

@@ -20,6 +20,8 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         tableView.dataSource = self
         tableView.delegate = self
         tableView.backgroundColor = Theme.bgGrouped
+        tableView.separatorColor = Theme.sep
+        tableView.estimatedRowHeight = 62
         tableView.register(AccountRowCell.self, forCellReuseIdentifier: "cell")
         view.addSubview(tableView)
         tableView.translatesAutoresizingMaskIntoConstraints = false
@@ -61,33 +63,45 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         guard let row = rows[indexPath] else { return UITableViewCell() }
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath) as! AccountRowCell
+        cell.backgroundColor = Theme.groupedCell
         cell.targetID = row.targetID
         var config = cell.defaultContentConfiguration()
+        config.textProperties.font = Theme.Font.body
+        config.secondaryTextProperties.font = Theme.Font.detail
+        config.textToSecondaryTextVerticalPadding = 3
+        config.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 11, leading: Theme.Layout.pageInset,
+                                                                  bottom: 11, trailing: Theme.Layout.pageInset)
         cell.accessoryType = .disclosureIndicator
         switch row {
         case .about:
             config.text = "关于 Hark Stack"
+            config.image = UIImage(systemName: "info.circle")
             config.secondaryText = "版本 0.1.0"
             cell.accessoryType = .none
             cell.selectionStyle = .none
         case .empty:
             config.text = "尚未登录账号"
+            config.image = UIImage(systemName: "person.crop.circle")
             config.secondaryText = "在「对话」页添加账号"
             cell.accessoryType = .none
             cell.selectionStyle = .none
         case .account(let account):
             config.text = Format.accountTitle(account)
+            config.image = UIImage(systemName: "person.crop.circle")
             config.secondaryText = account.expired ? "登录已过期"
                 : (Format.quotaSummary(account.quota) ?? account.email)
             cell.selectionStyle = .default
         case .archive(let item):
             config.text = item.alias
+            config.image = UIImage(systemName: "archivebox")
             config.secondaryText = "旧版只读"
             cell.selectionStyle = .default
         default: return UITableViewCell()
         }
         config.textProperties.color = Theme.text
         config.secondaryTextProperties.color = Theme.text2
+        config.imageProperties.tintColor = Theme.accent
+        config.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
         cell.contentConfiguration = config
         return cell
     }

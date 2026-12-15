@@ -43,6 +43,7 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
         tableView.dataSource = self
         tableView.delegate = self
         tableView.backgroundColor = Theme.bgGrouped
+        tableView.separatorColor = Theme.sep
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
         tableView.register(QuotaCell.self, forCellReuseIdentifier: "quota")
         tableView.tableHeaderView = headerView
@@ -63,6 +64,19 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
         reload()
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let width = tableView.bounds.width
+        guard width > 0 else { return }
+        let size = headerView.systemLayoutSizeFitting(
+            CGSize(width: width, height: 0), withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel)
+        let height = ceil(size.height)
+        guard height != headerView.bounds.height else { return }
+        headerView.frame.size = CGSize(width: width, height: height)
+        tableView.tableHeaderView = headerView
+    }
+
     private func setupHeader() {
         headerView.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 210)
         avatar.widthAnchor.constraint(equalToConstant: 96).isActive = true
@@ -70,10 +84,10 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
         nameLabel.font = .systemFont(ofSize: 22, weight: .bold)
         nameLabel.textColor = Theme.text
         nameLabel.textAlignment = .center
-        emailLabel.font = .systemFont(ofSize: 15)
+        emailLabel.font = Theme.Font.preview
         emailLabel.textColor = Theme.text2
         emailLabel.textAlignment = .center
-        noteLabel.font = .systemFont(ofSize: 14)
+        noteLabel.font = Theme.Font.detail
         noteLabel.textColor = Theme.text2
         noteLabel.textAlignment = .center
         noteLabel.numberOfLines = 0
@@ -159,6 +173,26 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
         sections[section].footer
     }
 
+    private func infoCell(at indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
+        cell.backgroundColor = Theme.groupedCell
+        cell.accessoryView = nil
+        cell.accessoryType = .none
+        cell.selectionStyle = .default
+        cell.isUserInteractionEnabled = true
+        return cell
+    }
+
+    private func infoContent(for cell: UITableViewCell) -> UIListContentConfiguration {
+        var config = cell.defaultContentConfiguration()
+        config.textProperties.font = Theme.Font.body
+        config.textProperties.color = Theme.text
+        config.secondaryTextProperties.font = Theme.Font.detail
+        config.secondaryTextProperties.color = Theme.text2
+        config.textToSecondaryTextVerticalPadding = 3
+        return config
+    }
+
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         switch sections[indexPath.section].rows[indexPath.row] {
         case .quota(let quota, let isExtra):
@@ -173,49 +207,43 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
             cell.selectionStyle = .none
             return cell
         case .quotaEmpty:
-            let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-            var config = cell.defaultContentConfiguration()
+            let cell = infoCell(at: indexPath)
+            var config = infoContent(for: cell)
             config.text = "额度"
             config.secondaryText = "暂未获取"
-            config.secondaryTextProperties.color = Theme.text2
             cell.contentConfiguration = config
             cell.selectionStyle = .none
             return cell
         case .action(let title, let danger):
-            let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-            var config = cell.defaultContentConfiguration()
+            let cell = infoCell(at: indexPath)
+            var config = infoContent(for: cell)
             config.text = title
-            config.textProperties.color = danger ? Theme.danger : Theme.accent
-            cell.contentConfiguration = config
             let disabled = isActionDisabled(title)
-            cell.textLabel?.alpha = disabled ? 0.4 : 1
+            config.textProperties.color = disabled ? Theme.text3 : (danger ? Theme.danger : Theme.accent)
+            cell.contentConfiguration = config
             cell.isUserInteractionEnabled = !disabled
             if (title == "刷新额度" || title == "同步对话") && busy == .refresh {
                 let spinner = UIActivityIndicatorView(style: .medium)
                 spinner.startAnimating()
                 cell.accessoryView = spinner
-            } else {
-                cell.accessoryView = nil
             }
             return cell
         case .diagnostics:
-            let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-            var config = cell.defaultContentConfiguration()
+            let cell = infoCell(at: indexPath)
+            var config = infoContent(for: cell)
             config.text = "登录信息存储"
             config.secondaryText = KeychainVault.diagnosticsDescription
-            config.secondaryTextProperties.color = Theme.text2
             cell.contentConfiguration = config
             cell.selectionStyle = .none
             return cell
         case .proxy:
-            let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-            var config = cell.defaultContentConfiguration()
+            let cell = infoCell(at: indexPath)
+            var config = infoContent(for: cell)
             config.text = "代理"
             let proxy = store.proxyUrl
             config.secondaryText = (proxy?.isEmpty == false)
                 ? (proxy!.hasSuffix("/") ? String(proxy!.dropLast()) : proxy!)
                 : "未设置（系统代理）"
-            config.secondaryTextProperties.color = Theme.text2
             cell.contentConfiguration = config
             cell.accessoryType = .disclosureIndicator
             return cell
@@ -298,7 +326,7 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
             let sheet = SheetViewController(title: "清空本地对话？")
             let body = UILabel()
             body.text = "将删除「\(Format.accountTitle(account))」在本机的对话记录，不可撤销。不会删除 Hark 服务器上的对话。"
-            body.font = .systemFont(ofSize: 14)
+            body.font = Theme.Font.preview
             body.textColor = Theme.text2
             body.textAlignment = .center
             body.numberOfLines = 0
@@ -334,12 +362,12 @@ final class QuotaCell: UITableViewCell {
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
-        backgroundColor = Theme.bg
-        label.font = .systemFont(ofSize: 17)
+        backgroundColor = Theme.groupedCell
+        label.font = Theme.Font.body
         label.textColor = Theme.text
-        subLabel.font = .systemFont(ofSize: 13)
+        subLabel.font = Theme.Font.caption
         subLabel.textColor = Theme.text2
-        valueLabel.font = .systemFont(ofSize: 16)
+        valueLabel.font = Theme.Font.emphasis
         valueLabel.textColor = Theme.text2
         valueLabel.textAlignment = .right
         track.backgroundColor = Theme.barTrack
@@ -358,18 +386,21 @@ final class QuotaCell: UITableViewCell {
         let topRow = UIStackView(arrangedSubviews: [labels, valueLabel])
         topRow.axis = .horizontal
         topRow.alignment = .center
+        topRow.spacing = 10
         let stack = UIStackView(arrangedSubviews: [topRow, track])
         stack.axis = .vertical
         stack.spacing = 7
         contentView.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         track.translatesAutoresizingMaskIntoConstraints = false
+        let trackHeight = track.heightAnchor.constraint(equalToConstant: 4)
+        trackHeight.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
             stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
             stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
-            track.heightAnchor.constraint(equalToConstant: 4),
+            trackHeight,
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

@@ -44,7 +44,7 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     /// own /login HTML and entry scripts.
     static var captchaOverride: [String: String]? = nil
     private var blankCheckWork: DispatchWorkItem?
-    private let statusLabel = UILabel()
+    private let statusLabel = InsetLabel(insets: UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16))
 
     init(completion: @escaping (Result<String, HarkError>) -> Void) {
         self.completion = completion
@@ -61,6 +61,9 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
             title: "取消", style: .plain, target: self, action: #selector(cancelTapped))
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             title: "完整网页", style: .plain, target: self, action: #selector(fullPageTapped))
+        navigationItem.rightBarButtonItem?.setTitleTextAttributes([
+            .font: Theme.Font.body, .foregroundColor: Theme.accent,
+        ], for: .normal)
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent() // isolate: default store may hold another account's session
@@ -109,22 +112,27 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
 
         webView = WKWebView(frame: view.bounds, configuration: config)
         webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        webView.isOpaque = false
+        webView.backgroundColor = Theme.bg
+        webView.scrollView.keyboardDismissMode = .interactive
         webView.customUserAgent = HarkAPI.safariUA
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
         view.addSubview(webView)
 
-        statusLabel.font = .systemFont(ofSize: 13)
-        statusLabel.textColor = Theme.text2
+        statusLabel.font = Theme.Font.detail
+        statusLabel.textColor = .white
+        statusLabel.backgroundColor = Theme.toastBg
+        Theme.round(statusLabel)
         statusLabel.textAlignment = .center
         statusLabel.numberOfLines = 2
         statusLabel.isHidden = true
         view.addSubview(statusLabel)
         statusLabel.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+            statusLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: Theme.Layout.pageInset),
+            statusLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -Theme.Layout.pageInset),
             statusLabel.bottomAnchor.constraint(
                 equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
         ])
@@ -370,31 +378,58 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     <html lang="zh-CN"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <style>
-      :root { color-scheme: light dark; }
-      body { margin:0; font-family:-apple-system,sans-serif; background:#fff; color:#000; }
-      @media (prefers-color-scheme: dark) { body { background:#000; color:#fff; } }
-      .wrap { max-width:340px; margin:0 auto; padding:56px 24px 24px; }
-      h1 { font-size:26px; margin:0 0 6px; }
-      p.sub { color:#8e8e93; font-size:14px; margin:0 0 28px; }
-      label { display:block; font-size:13px; color:#8e8e93; margin:16px 0 6px; }
-      input { width:100%; box-sizing:border-box; font-size:17px; padding:13px 14px;
-              border:0.5px solid rgba(128,128,128,.45); border-radius:12px;
-              background:rgba(128,128,128,.12); color:inherit; outline:none; }
-      button { width:100%; margin-top:26px; font-size:17px; font-weight:600;
-               padding:14px; border:0; border-radius:12px; background:#007aff; color:#fff; }
-      button:disabled { opacity:.5; }
-      #msg { margin-top:16px; font-size:14px; color:#ff3b30; min-height:20px; word-break:break-all; }
+      :root { color-scheme:light dark; --bg:#fff; --ink:#151518; --muted:#686870;
+              --field:#f2f2f7; --hint:#85858d; --accent:#007aff; --primary:#007aff;
+              --pressed:#0062cc; --tint:rgba(0,122,255,.10); }
+      @media (prefers-color-scheme:dark) {
+        :root { --bg:#000; --ink:#fff; --muted:#aeaeb6; --field:#1c1c1e; --hint:#93939b;
+                --accent:#52a8ff; --primary:#147deb; --pressed:#1266bf; --tint:rgba(82,168,255,.16); }
+      }
+      body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.35 -apple-system,system-ui,sans-serif;
+             -webkit-text-size-adjust:100%; }
+      .wrap { max-width:380px; margin:0 auto; padding:clamp(24px,7vh,64px) 24px 60px; }
+      header { text-align:center; margin-bottom:32px; }
+      .mark { display:block; color:var(--accent); background:var(--tint); margin:0 auto 18px;
+              width:36px; height:36px; padding:18px; border-radius:50%; }
+      h1 { margin:0 0 6px; font-size:28px; line-height:1.25; letter-spacing:-.5px; }
+      .sub { margin:0; font-size:15px; color:var(--muted); }
+      label { display:block; font-size:14px; font-weight:500; margin:18px 0 8px 4px; }
+      input, #go { box-sizing:border-box; width:100%; min-height:52px; padding:14px 16px; font:inherit;
+                   border:none; border-radius:14px; -webkit-appearance:none; }
+      input { background:var(--field); color:var(--ink); caret-color:var(--accent); outline:none; }
+      input::placeholder { color:var(--hint); opacity:1; }
+      input:focus { box-shadow:inset 0 0 0 1.5px var(--accent),0 0 0 3px var(--tint); }
+      #go { margin-top:28px; font-weight:600; color:#fff; background:var(--primary);
+            -webkit-tap-highlight-color:transparent; }
+      #go:active { background:var(--pressed); }
+      #go:disabled { opacity:.55; }
+      #msg { margin-top:16px; font-size:14px; line-height:1.45; color:#ff3b30; text-align:center;
+             overflow-wrap:anywhere; }
+      #cap { display:flex; justify-content:center; margin-top:16px; }
+      @media (max-height:570px) {
+        .wrap { padding-top:20px; } .mark { display:none; } header { margin-bottom:22px; }
+      }
+      @media (max-width:350px) { .wrap { padding-inline:16px; } }
+      @media (prefers-reduced-motion:no-preference) {
+        input { transition:box-shadow .16s; } #go { transition:background-color .14s,opacity .14s; }
+      }
     </style></head><body>
     <div class="wrap">
-      <h1>登录 Hark</h1>
-      <p class="sub">使用邮箱和密码登录</p>
+      <header>
+        <svg class="mark" aria-hidden="true" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.5">
+          <rect x="2.5" y="6.5" width="31" height="23" rx="5"/>
+          <path d="M4 9l11.5 9a4 4 0 0 0 5 0L32 9"/>
+        </svg>
+        <h1>登录 Hark</h1>
+        <p class="sub">使用邮箱和密码登录</p>
+      </header>
       <label for="email">邮箱</label>
       <input id="email" type="email" autocomplete="username" autocapitalize="none" placeholder="name@example.com">
       <label for="password">密码</label>
-      <input id="password" type="password" autocomplete="current-password" placeholder="密码">
+      <input id="password" type="password" autocomplete="current-password" placeholder="输入密码">
       <button id="go" type="button">登录</button>
-      <div id="msg"></div>
-      <div id="cap" style="margin-top:16px"></div>
+      <div id="msg" role="status"></div>
+      <div id="cap"></div>
     </div>
     <script>window.__HARK_CAP = __HARK_CAP__;</script>
     <script>

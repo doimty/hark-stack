@@ -67,4 +67,12 @@ struct AccountRows {
 
 class AccountRowCell: UITableViewCell {
     var targetID: String?
+
+    override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
+        super.init(style: style, reuseIdentifier: reuseIdentifier)
+        let selection = UIView()
+        selection.backgroundColor = Theme.cellPress
+        selectedBackgroundView = selection
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }

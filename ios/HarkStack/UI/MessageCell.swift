@@ -1,7 +1,6 @@
 import UIKit
 
-/// TG bubble: radius 17, inner corners 6 within group, tail wedge on
-/// group-last, time+ticks inside bottom-right.
+/// TG ChatMessageBubbleItemNode reference: a continuous silhouette, with a tail only at group end.
 final class BubbleView: UIView {
     private let shape = CAShapeLayer()
     var fillColor: UIColor = Theme.bubbleIn { didSet { setNeedsLayout() } }
@@ -13,6 +12,9 @@ final class BubbleView: UIView {
         super.init(frame: frame)
         backgroundColor = .clear
         layer.addSublayer(shape)
+        shape.shadowOpacity = 0.07
+        shape.shadowOffset = CGSize(width: 0, height: 1)
+        shape.shadowRadius = 1
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -21,6 +23,7 @@ final class BubbleView: UIView {
         shape.frame = bounds
         shape.fillColor = fillColor.resolvedColor(with: traitCollection).cgColor
         shape.path = bubblePath(in: bounds).cgPath
+        shape.shadowPath = shape.path
     }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
@@ -29,67 +32,38 @@ final class BubbleView: UIView {
     }
 
     private func bubblePath(in rect: CGRect) -> UIBezierPath {
-        let r: CGFloat = 17
-        let small: CGFloat = 6
-        // Corner radii: TL TR BR BL
-        var tl = r, tr = r, br = r, bl = r
-        if isOutgoing {
-            if !groupFirst { tr = small }
-            if !groupLast { br = small } else { br = 0 }
-        } else {
-            if !groupFirst { tl = small }
-            if !groupLast { bl = small } else { bl = 0 }
-        }
         let path = UIBezierPath()
-        let w = rect.width, h = rect.height
-        path.move(to: CGPoint(x: tl, y: 0))
-        path.addLine(to: CGPoint(x: w - tr, y: 0))
-        path.addArc(withCenter: CGPoint(x: w - tr, y: tr), radius: tr,
+        let width = rect.width, height = rect.height
+        let radius = min(Theme.Layout.bubbleRadius, min(width, height) / 2)
+        let small = min(Theme.Layout.joinedRadius, radius)
+        let top = groupFirst ? radius : small
+        path.move(to: CGPoint(x: radius, y: 0))
+        path.addLine(to: CGPoint(x: width - top, y: 0))
+        path.addArc(withCenter: CGPoint(x: width - top, y: top), radius: top,
                     startAngle: -.pi / 2, endAngle: 0, clockwise: true)
-        path.addLine(to: CGPoint(x: w, y: h - br))
-        if br > 0 {
-            path.addArc(withCenter: CGPoint(x: w - br, y: h - br), radius: br,
+        if groupLast {
+            path.addLine(to: CGPoint(x: width, y: height - 14))
+            path.addCurve(to: CGPoint(x: width + 4, y: height - 1),
+                          controlPoint1: CGPoint(x: width, y: height - 6),
+                          controlPoint2: CGPoint(x: width + 1, y: height - 4))
+            path.addQuadCurve(to: CGPoint(x: width - 5, y: height - 2),
+                              controlPoint: CGPoint(x: width + 2, y: height + 1))
+            path.addQuadCurve(to: CGPoint(x: width - 12, y: height),
+                              controlPoint: CGPoint(x: width - 8, y: height))
+        } else {
+            path.addLine(to: CGPoint(x: width, y: height - small))
+            path.addArc(withCenter: CGPoint(x: width - small, y: height - small), radius: small,
                         startAngle: 0, endAngle: .pi / 2, clockwise: true)
-        } else {
-            path.addLine(to: CGPoint(x: w, y: h))
         }
-        path.addLine(to: CGPoint(x: bl, y: h))
-        if bl > 0 {
-            path.addArc(withCenter: CGPoint(x: bl, y: h - bl), radius: bl,
-                        startAngle: .pi / 2, endAngle: .pi, clockwise: true)
-        } else {
-            path.addLine(to: CGPoint(x: 0, y: h))
-        }
-        path.addLine(to: CGPoint(x: 0, y: tl))
-        path.addArc(withCenter: CGPoint(x: tl, y: tl), radius: tl,
+        path.addLine(to: CGPoint(x: radius, y: height))
+        path.addArc(withCenter: CGPoint(x: radius, y: height - radius), radius: radius,
+                    startAngle: .pi / 2, endAngle: .pi, clockwise: true)
+        path.addLine(to: CGPoint(x: 0, y: radius))
+        path.addArc(withCenter: CGPoint(x: radius, y: radius), radius: radius,
                     startAngle: .pi, endAngle: -.pi / 2, clockwise: true)
         path.close()
-
-        // Tail wedge on group-last: 9x17, offset beyond bubble edge.
-        if groupLast {
-            let tail = UIBezierPath()
-            if isOutgoing {
-                // M0 0 C0 9 3 14 9 17 H0 Z, anchored at bottom-right corner,
-                // extending 8pt right and 17pt up from bottom.
-                let ox = w - 1
-                let oy = h - 17
-                tail.move(to: CGPoint(x: ox, y: oy))
-                tail.addCurve(to: CGPoint(x: ox + 9, y: oy + 17),
-                              controlPoint1: CGPoint(x: ox, y: oy + 9),
-                              controlPoint2: CGPoint(x: ox + 3, y: oy + 14))
-                tail.addLine(to: CGPoint(x: ox, y: oy + 17))
-                tail.close()
-            } else {
-                let ox: CGFloat = 1
-                let oy = h - 17
-                tail.move(to: CGPoint(x: ox, y: oy))
-                tail.addCurve(to: CGPoint(x: ox - 9, y: oy + 17),
-                              controlPoint1: CGPoint(x: ox, y: oy + 9),
-                              controlPoint2: CGPoint(x: ox - 3, y: oy + 14))
-                tail.addLine(to: CGPoint(x: ox, y: oy + 17))
-                tail.close()
-            }
-            path.append(tail)
+        if !isOutgoing {
+            path.apply(CGAffineTransform(translationX: width, y: 0).scaledBy(x: -1, y: 1))
         }
         return path
     }
@@ -110,6 +84,11 @@ final class TicksView: UIView {
 
     override var intrinsicContentSize: CGSize { CGSize(width: 16, height: 11) }
 
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        setNeedsDisplay()
+    }
+
     override func draw(_ rect: CGRect) {
         color.setStroke()
         let path = UIBezierPath()
@@ -118,7 +97,7 @@ final class TicksView: UIView {
         path.lineJoinStyle = .round
         switch kind {
         case .clock:
-            let circle = UIBezierPath(ovalIn: CGRect(x: 2, y: 0, width: 11, height: 11))
+            let circle = UIBezierPath(ovalIn: CGRect(x: 3, y: 0.75, width: 9.5, height: 9.5))
             circle.lineWidth = 1.4
             circle.stroke()
             path.move(to: CGPoint(x: 7.5, y: 3))
@@ -149,11 +128,19 @@ final class MessageCell: UITableViewCell {
     private let textView = UITextView()
     private let metaLabel = UILabel()
     private let ticks = TicksView()
+    private lazy var status = UIStackView(arrangedSubviews: [metaLabel, ticks])
     private let alertButton = UIButton(type: .system)
     private let mediaStack = UIStackView()
     private var bubbleLeading: NSLayoutConstraint!
     private var bubbleTrailing: NSLayoutConstraint!
+    private var bubbleTop: NSLayoutConstraint!
     private var bubbleWidth: NSLayoutConstraint!
+    private var mediaTop: NSLayoutConstraint!
+    private var noMedia: NSLayoutConstraint!
+    private var textTop: NSLayoutConstraint!
+    private var textHeight: NSLayoutConstraint!
+    private var textBottom: NSLayoutConstraint!
+    private var measuredWidth: CGFloat = 0
     var onAlert: (() -> Void)?
     var onLink: ((URL) -> Void)?
 
@@ -163,14 +150,15 @@ final class MessageCell: UITableViewCell {
         selectionStyle = .none
         contentView.addSubview(bubble)
         bubble.translatesAutoresizingMaskIntoConstraints = false
-        bubbleLeading = bubble.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16)
-        bubbleTrailing = bubble.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16)
-        bubbleWidth = bubble.widthAnchor.constraint(lessThanOrEqualTo: contentView.widthAnchor, multiplier: 0.78)
+        let edge = Theme.Layout.bubbleEdge
+        bubbleLeading = bubble.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: edge)
+        bubbleTrailing = bubble.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -edge)
+        bubbleTop = bubble.topAnchor.constraint(equalTo: contentView.topAnchor)
+        bubbleWidth = bubble.widthAnchor.constraint(equalToConstant: 100)
+        let bottom = bubble.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
+        bottom.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
-            bubble.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 1),
-            bubble.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -1),
-            bubbleWidth,
-            bubble.widthAnchor.constraint(greaterThanOrEqualToConstant: 44),
+            bubbleTop, bottom, bubbleWidth,
         ])
 
         mediaStack.axis = .vertical
@@ -183,7 +171,8 @@ final class MessageCell: UITableViewCell {
         textView.backgroundColor = .clear
         textView.textContainerInset = .zero
         textView.textContainer.lineFragmentPadding = 0
-        textView.font = .systemFont(ofSize: 17)
+        textView.textContainer.widthTracksTextView = false
+        textView.font = Theme.Font.body
         textView.textColor = Theme.text
         textView.linkTextAttributes = [
             .foregroundColor: Theme.accent,
@@ -193,44 +182,45 @@ final class MessageCell: UITableViewCell {
         bubble.addSubview(textView)
         textView.translatesAutoresizingMaskIntoConstraints = false
 
-        metaLabel.font = .systemFont(ofSize: 12)
-        bubble.addSubview(metaLabel)
-        metaLabel.translatesAutoresizingMaskIntoConstraints = false
-        bubble.addSubview(ticks)
-        ticks.translatesAutoresizingMaskIntoConstraints = false
+        metaLabel.font = Theme.Font.timestamp
+        status.alignment = .center
+        status.spacing = 3
+        status.isUserInteractionEnabled = false
+        status.isLayoutMarginsRelativeArrangement = true
+        status.insetsLayoutMarginsFromSafeArea = false
+        Theme.round(status, radius: 9)
+        bubble.addSubview(status)
+        status.translatesAutoresizingMaskIntoConstraints = false
 
-        alertButton.setTitle("!", for: .normal)
-        alertButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
-        alertButton.setTitleColor(.white, for: .normal)
-        alertButton.backgroundColor = Theme.danger
-        alertButton.layer.cornerRadius = 10
+        alertButton.setImage(UIImage(systemName: "exclamationmark.circle.fill", withConfiguration:
+            UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
+        alertButton.tintColor = Theme.danger
         alertButton.accessibilityLabel = "发送未确认，点按处理"
         alertButton.addAction(UIAction { [weak self] _ in self?.onAlert?() }, for: .touchUpInside)
         contentView.addSubview(alertButton)
         alertButton.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            alertButton.widthAnchor.constraint(equalToConstant: 20),
-            alertButton.heightAnchor.constraint(equalToConstant: 20),
-            alertButton.trailingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: -6),
-            alertButton.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -4),
+            alertButton.widthAnchor.constraint(equalToConstant: 36),
+            alertButton.heightAnchor.constraint(equalToConstant: 36),
+            alertButton.trailingAnchor.constraint(equalTo: bubble.leadingAnchor),
+            alertButton.bottomAnchor.constraint(equalTo: bubble.bottomAnchor),
         ])
 
+        let padding = Theme.Layout.bubblePadding
+        mediaTop = mediaStack.topAnchor.constraint(equalTo: bubble.topAnchor)
+        noMedia = mediaStack.heightAnchor.constraint(equalToConstant: 0)
+        textTop = textView.topAnchor.constraint(equalTo: mediaStack.bottomAnchor)
+        textHeight = textView.heightAnchor.constraint(equalToConstant: 0)
+        textBottom = textView.bottomAnchor.constraint(equalTo: bubble.bottomAnchor)
         NSLayoutConstraint.activate([
-            mediaStack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 6),
-            mediaStack.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -6),
-            mediaStack.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 4),
-            textView.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 12),
-            textView.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -12),
-            textView.topAnchor.constraint(equalTo: mediaStack.bottomAnchor, constant: 2),
-            metaLabel.trailingAnchor.constraint(equalTo: ticks.leadingAnchor, constant: -3),
-            metaLabel.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -5),
-            ticks.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -10),
-            ticks.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -6),
-            ticks.widthAnchor.constraint(equalToConstant: 16),
-            ticks.heightAnchor.constraint(equalToConstant: 11),
+            mediaStack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 4),
+            mediaStack.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -4),
+            mediaTop, textTop, textHeight, textBottom,
+            textView.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: padding.left),
+            textView.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -padding.right),
+            status.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -10),
+            status.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -6),
         ])
-        // Text bottom leaves room for meta row.
-        textView.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -18).isActive = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -241,31 +231,39 @@ final class MessageCell: UITableViewCell {
             sub.removeFromSuperview()
         }
         onAlert = nil
+        onLink = nil
     }
 
     func configure(message: ChatMessage, groupFirst: Bool, groupLast: Bool,
-                   legacy: Bool, highlight: String?, cookieHeader: String?) {
+                   legacy: Bool, highlight: String?, cookieHeader: String?, rowWidth: CGFloat) {
         let outgoing = message.isUser
         bubble.isOutgoing = outgoing
         bubble.groupFirst = groupFirst
         bubble.groupLast = groupLast
         bubble.fillColor = outgoing ? Theme.bubbleOut : Theme.bubbleIn
+        bubbleTop.constant = groupFirst ? Theme.Layout.groupGap : Theme.Layout.messageGap
         bubbleLeading.isActive = !outgoing
         bubbleTrailing.isActive = outgoing
+        measuredWidth = 0
 
-        // Media
-        for media in message.media {
-            mediaStack.addArrangedSubview(makeMediaView(media, cookieHeader: cookieHeader))
-        }
         mediaStack.isHidden = message.media.isEmpty
+        noMedia.isActive = mediaStack.isHidden
+        mediaTop.constant = mediaStack.isHidden ? 0 : 4
+        let mediaOnly = !message.media.isEmpty && message.content.isEmpty
+        let photoStatus = mediaOnly && message.media.last?.kind == "image"
+        textTop.constant = mediaOnly ? 0 : Theme.Layout.bubblePadding.top
+        textBottom.constant = mediaOnly ? -4 : -Theme.Layout.bubblePadding.bottom
 
         // Text with links / finder highlight
         textView.attributedText = Self.attributedText(message.content, highlight: highlight)
         textView.isHidden = message.content.isEmpty
 
         metaLabel.text = Format.clock(message.createdAtMs)
-        metaLabel.textColor = outgoing ? Theme.metaOut : Theme.metaIn
-        ticks.color = Theme.metaOut
+        metaLabel.isHidden = metaLabel.text?.isEmpty != false
+        metaLabel.textColor = photoStatus ? .white : (outgoing ? Theme.metaOut : Theme.metaIn)
+        ticks.color = photoStatus ? .white : Theme.metaOut
+        status.backgroundColor = photoStatus ? Theme.photoMetaBg : .clear
+        status.layoutMargins = photoStatus ? UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6) : .zero
         if outgoing && !legacy {
             switch message.effectiveState {
             case .pending: ticks.kind = .clock
@@ -277,9 +275,78 @@ final class MessageCell: UITableViewCell {
         } else {
             ticks.kind = .none
         }
+        status.isHidden = metaLabel.isHidden && ticks.isHidden
+        for (index, media) in message.media.enumerated() {
+            let item = makeMediaView(media, cookieHeader: cookieHeader)
+            if media.kind == "image" {
+                mediaStack.addArrangedSubview(item)
+            } else {
+                let file = UIStackView(arrangedSubviews: [item])
+                file.isLayoutMarginsRelativeArrangement = true
+                let inset = mediaOnly && index == message.media.count - 1 ? statusSpace : 0
+                file.layoutMargins = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8 + inset)
+                mediaStack.addArrangedSubview(file)
+            }
+        }
         let showAlert = outgoing && message.clientId != nil
             && (message.state == .failed || message.state == .unknown)
         alertButton.isHidden = !showAlert
+        measure(for: rowWidth)
+    }
+
+    private var statusSpace: CGFloat {
+        guard !status.isHidden else { return 0 }
+        return ceil(status.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width) + 8
+    }
+
+    override func systemLayoutSizeFitting(_ targetSize: CGSize,
+                                          withHorizontalFittingPriority horizontal: UILayoutPriority,
+                                          verticalFittingPriority vertical: UILayoutPriority) -> CGSize {
+        measure(for: targetSize.width > 0 ? targetSize.width : bounds.width)
+        return super.systemLayoutSizeFitting(targetSize, withHorizontalFittingPriority: horizontal,
+                                             verticalFittingPriority: vertical)
+    }
+
+    override func layoutSubviews() {
+        measure(for: bounds.width)
+        super.layoutSubviews()
+    }
+
+    // TG ChatMessageTextBubbleContentNode reference: float the status into the last line.
+    // Use the displaying TextKit container so links, emoji and highlights wrap identically.
+    private func measure(for width: CGFloat) {
+        guard width > 0, width != measuredWidth else { return }
+        measuredWidth = width
+        let padding = Theme.Layout.bubblePadding.left + Theme.Layout.bubblePadding.right
+        let limit = floor(width * Theme.Layout.bubbleFraction)
+        let minimum = mediaStack.isHidden ? 44 : min(248, limit)
+        let reserve = statusSpace
+        guard !textView.isHidden else {
+            bubbleWidth.constant = max(minimum, reserve + padding)
+            textHeight.constant = mediaStack.isHidden ? ceil(Theme.Font.body.lineHeight) : 0
+            return
+        }
+
+        let container = textView.textContainer
+        let manager = textView.layoutManager
+        let available = max(1, limit - padding)
+        container.exclusionPaths = []
+        container.size = CGSize(width: available, height: .greatestFiniteMagnitude)
+        manager.ensureLayout(for: container)
+        let used = manager.usedRect(for: container)
+        let last = manager.numberOfGlyphs > 0
+            ? manager.lineFragmentUsedRect(forGlyphAt: manager.numberOfGlyphs - 1, effectiveRange: nil) : .zero
+        let desired = ceil(max(used.maxX, last.maxX + reserve))
+        let bodyWidth = min(available, max(minimum - padding, desired))
+        if last.maxX + reserve > available {
+            let cutout = CGRect(x: available - reserve, y: last.minY + 1,
+                                width: reserve, height: last.height * 3)
+            container.exclusionPaths = [UIBezierPath(rect: cutout)]
+        }
+        container.size = CGSize(width: bodyWidth, height: .greatestFiniteMagnitude)
+        manager.ensureLayout(for: container)
+        bubbleWidth.constant = bodyWidth + padding
+        textHeight.constant = ceil(manager.usedRect(for: container).height)
     }
 
     private func makeMediaView(_ media: MediaAttachment, cookieHeader: String?) -> UIView {
@@ -287,10 +354,9 @@ final class MessageCell: UITableViewCell {
             let imageView = UIImageView()
             imageView.contentMode = .scaleAspectFill
             imageView.clipsToBounds = true
-            imageView.layer.cornerRadius = 12
+            Theme.round(imageView)
             imageView.backgroundColor = Theme.field
             imageView.heightAnchor.constraint(equalToConstant: 200).isActive = true
-            imageView.widthAnchor.constraint(equalToConstant: 240).isActive = true
             imageView.accessibilityLabel = "附件"
             ImageLoader.load(urlString: media.url, cookieHeader: cookieHeader) { image in
                 imageView.image = image
@@ -316,12 +382,12 @@ final class MessageCell: UITableViewCell {
             labels.axis = .vertical
             let name = UILabel()
             name.text = media.name ?? "打开附件"
-            name.font = .systemFont(ofSize: 16, weight: .semibold)
+            name.font = Theme.Font.emphasis
             name.textColor = Theme.text
             name.lineBreakMode = .byTruncatingTail
             let sub = UILabel()
             sub.text = "点按打开"
-            sub.font = .systemFont(ofSize: 14)
+            sub.font = Theme.Font.detail
             sub.textColor = Theme.text2
             labels.addArrangedSubview(name)
             labels.addArrangedSubview(sub)
@@ -335,7 +401,7 @@ final class MessageCell: UITableViewCell {
         }
         let label = UILabel()
         label.text = "附件暂不支持预览"
-        label.font = .systemFont(ofSize: 14)
+        label.font = Theme.Font.detail
         label.textColor = Theme.text2
         return label
     }
@@ -347,7 +413,7 @@ final class MessageCell: UITableViewCell {
 
     static func attributedText(_ content: String, highlight: String?) -> NSAttributedString {
         let base: [NSAttributedString.Key: Any] = [
-            .font: UIFont.systemFont(ofSize: 17),
+            .font: Theme.Font.body,
             .foregroundColor: Theme.text,
         ]
         let result = NSMutableAttributedString(string: content, attributes: base)

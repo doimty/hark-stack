@@ -11,6 +11,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // the default data store crashes in InitializeWebKit2, iOS 15.1).
         CookieSync.warmUp()
         let window = UIWindow(windowScene: windowScene)
+        window.tintColor = Theme.accent
         let store = AccountStore.shared
 
         // TG-style bottom tab bar: 对话 / 设置. Chat and info pages hide it
@@ -34,6 +35,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let tabs = UITabBarController()
         tabs.viewControllers = [chatsNav, settingsNav]
         tabs.tabBar.tintColor = Theme.accent
+        tabs.tabBar.unselectedItemTintColor = Theme.text2
         window.rootViewController = tabs
         window.makeKeyAndVisible()
         self.window = window
@@ -48,22 +50,24 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         nav.configureWithDefaultBackground()
         nav.backgroundColor = Theme.navBg
         nav.shadowColor = Theme.sep
-        nav.titleTextAttributes = [.foregroundColor: Theme.text]
+        nav.titleTextAttributes = [.foregroundColor: Theme.text, .font: Theme.Font.title]
         let navBar = UINavigationBar.appearance()
         navBar.standardAppearance = nav
         navBar.compactAppearance = nav
         navBar.scrollEdgeAppearance = nav
+        navBar.compactScrollEdgeAppearance = nav
         navBar.tintColor = Theme.accent
 
         let tab = UITabBarAppearance()
         tab.configureWithDefaultBackground()
         tab.backgroundColor = Theme.navBg
         tab.shadowColor = Theme.sep
-        let item = tab.stackedLayoutAppearance
-        item.normal.iconColor = Theme.text2
-        item.normal.titleTextAttributes = [.foregroundColor: Theme.text2]
-        item.selected.iconColor = Theme.accent
-        item.selected.titleTextAttributes = [.foregroundColor: Theme.accent]
+        for item in [tab.stackedLayoutAppearance, tab.inlineLayoutAppearance, tab.compactInlineLayoutAppearance] {
+            item.normal.iconColor = Theme.text2
+            item.normal.titleTextAttributes = [.foregroundColor: Theme.text2]
+            item.selected.iconColor = Theme.accent
+            item.selected.titleTextAttributes = [.foregroundColor: Theme.accent]
+        }
         let tabBar = UITabBar.appearance()
         tabBar.standardAppearance = tab
         tabBar.scrollEdgeAppearance = tab

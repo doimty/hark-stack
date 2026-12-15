@@ -10,19 +10,25 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private let legacyAccount: AccountStore.LegacyAccount?
 
     private let tableView = UITableView(frame: .zero, style: .plain)
+    private let backdrop = CAGradientLayer()
     private let composerBar = UIView()
     private let inputField = UITextView()
+    private let placeholder = UILabel()
+    private let readOnlyLabel = UILabel()
     private let sendButton = UIButton(type: .system)
     private let attachButton = UIButton(type: .system)
     private let attachmentStrip = UIStackView()
     private let composerStack = UIStackView()
     private let inputRow = UIView()
     private var inputHeight: NSLayoutConstraint!
+    private var inputLeading: NSLayoutConstraint!
+    private var inputTrailing: NSLayoutConstraint!
+    private var measuredInputWidth: CGFloat = 0
     private var sendWidth: NSLayoutConstraint!
     private let pinnedBar = UIView()
     private let pinnedBody = UILabel()
     private let scrollDownButton = UIButton(type: .system)
-    private let unseenBadge = UILabel()
+    private let unseenBadge = InsetLabel(insets: UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4))
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
     private let navAvatar = AvatarView()
@@ -80,6 +86,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = Theme.bgChat
+        view.layer.insertSublayer(backdrop, at: 0)
+        updateBackdrop()
         navigationItem.backButtonTitle = "返回"
         setupNav()
         setupTable()
@@ -109,6 +117,25 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         if !inputField.isFirstResponder { composerBottom?.constant = 0 }
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        backdrop.frame = view.bounds
+        CATransaction.commit()
+        if measuredInputWidth != inputField.bounds.width { updateInputHeight() }
+    }
+
+    override func traitCollectionDidChange(_ previous: UITraitCollection?) {
+        super.traitCollectionDidChange(previous)
+        updateBackdrop()
+        subtitleLabel.isHidden = traitCollection.verticalSizeClass == .compact
+    }
+
+    private func updateBackdrop() {
+        backdrop.colors = [Theme.bgChat, Theme.chatFade].map { $0.resolvedColor(with: traitCollection).cgColor }
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         readState.isVisible = true
@@ -126,23 +153,26 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         titleStack.axis = .vertical
         titleStack.alignment = .center
         titleStack.spacing = 0
-        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        titleLabel.font = Theme.Font.title
         titleLabel.textColor = Theme.text
         titleLabel.lineBreakMode = .byTruncatingTail
-        subtitleLabel.font = .systemFont(ofSize: 13)
+        subtitleLabel.font = Theme.Font.caption
         subtitleLabel.textColor = Theme.text2
+        subtitleLabel.isHidden = traitCollection.verticalSizeClass == .compact
+        subtitleLabel.adjustsFontSizeToFitWidth = true
+        subtitleLabel.minimumScaleFactor = 0.9
         subtitleLabel.lineBreakMode = .byTruncatingTail
-        let titleButton = UIButton(type: .system)
+        let titleButton = PressButton(frame: .zero)
         // Determinate size so the nav bar can lay out (and truncate)
         // instead of squeezing the back button down to "Back".
-        titleButton.frame = CGRect(x: 0, y: 0, width: 180, height: 44)
+        titleButton.frame = CGRect(x: 0, y: 0, width: 206, height: 44)
         titleButton.addSubview(titleStack)
         titleStack.translatesAutoresizingMaskIntoConstraints = false
         titleStack.isUserInteractionEnabled = false
         NSLayoutConstraint.activate([
             titleStack.centerXAnchor.constraint(equalTo: titleButton.centerXAnchor),
             titleStack.centerYAnchor.constraint(equalTo: titleButton.centerYAnchor),
-            titleStack.widthAnchor.constraint(lessThanOrEqualTo: titleButton.widthAnchor),
+            titleStack.widthAnchor.constraint(equalTo: titleButton.widthAnchor),
         ])
         titleButton.accessibilityLabel = "账号信息"
         titleButton.addAction(UIAction { [weak self] _ in self?.openInfo() }, for: .touchUpInside)
@@ -163,7 +193,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private func setupTable() {
         tableView.dataSource = self
         tableView.delegate = self
-        tableView.backgroundColor = Theme.bgChat
+        tableView.backgroundColor = .clear
+        tableView.contentInset.bottom = 10
         tableView.separatorStyle = .none
         tableView.register(MessageCell.self, forCellReuseIdentifier: "message")
         tableView.register(DatePillCell.self, forCellReuseIdentifier: "date")
@@ -176,26 +207,28 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         view.addSubview(tableView)
         tableView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            tableView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            tableView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             tableView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
         ])
     }
 
     private func setupPinnedBar() {
-        pinnedBar.backgroundColor = Theme.navBg
+        pinnedBar.backgroundColor = Theme.composerBg
         let accentBar = UIView()
-        accentBar.backgroundColor = Theme.accent
-        accentBar.layer.cornerRadius = 1
+        accentBar.backgroundColor = Theme.warn
+        accentBar.layer.cornerRadius = 1.5
         let pinnedTitle = UILabel()
         pinnedTitle.text = "额度预警"
-        pinnedTitle.font = .systemFont(ofSize: 14, weight: .semibold)
-        pinnedTitle.textColor = Theme.accent
-        pinnedBody.font = .systemFont(ofSize: 14)
+        pinnedTitle.font = Theme.Font.emphasis
+        pinnedTitle.textColor = Theme.text
+        pinnedTitle.setContentCompressionResistancePriority(.required, for: .horizontal)
+        pinnedBody.font = Theme.Font.detail
         pinnedBody.textColor = Theme.text2
         pinnedBody.lineBreakMode = .byTruncatingTail
         let stack = UIStackView(arrangedSubviews: [pinnedTitle, pinnedBody])
-        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 10
         for sub in [accentBar, stack] {
             pinnedBar.addSubview(sub)
             sub.translatesAutoresizingMaskIntoConstraints = false
@@ -204,24 +237,28 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             accentBar.leadingAnchor.constraint(equalTo: pinnedBar.leadingAnchor, constant: 14),
             accentBar.topAnchor.constraint(equalTo: pinnedBar.topAnchor, constant: 7),
             accentBar.bottomAnchor.constraint(equalTo: pinnedBar.bottomAnchor, constant: -7),
-            accentBar.widthAnchor.constraint(equalToConstant: 2),
+            accentBar.widthAnchor.constraint(equalToConstant: 3),
             stack.leadingAnchor.constraint(equalTo: accentBar.trailingAnchor, constant: 10),
             stack.trailingAnchor.constraint(equalTo: pinnedBar.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: pinnedBar.topAnchor, constant: 7),
-            stack.bottomAnchor.constraint(equalTo: pinnedBar.bottomAnchor, constant: -7),
+            stack.centerYAnchor.constraint(equalTo: pinnedBar.centerYAnchor),
+            pinnedBar.heightAnchor.constraint(equalToConstant: 38),
         ])
         view.addSubview(pinnedBar)
         pinnedBar.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            pinnedBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            pinnedBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            pinnedBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: Theme.Layout.bubbleEdge),
+            pinnedBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -Theme.Layout.bubbleEdge),
             pinnedBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
         ])
+        Theme.round(pinnedBar, radius: 12)
         pinnedBar.isHidden = true
     }
 
     private func setupComposer() {
-        composerBar.backgroundColor = Theme.composerBg
+        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+        glass.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        glass.frame = composerBar.bounds
+        composerBar.addSubview(glass)
         view.addSubview(composerBar)
         composerBar.translatesAutoresizingMaskIntoConstraints = false
         composerBottom = composerBar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -239,7 +276,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             hairline.leadingAnchor.constraint(equalTo: composerBar.leadingAnchor),
             hairline.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor),
             hairline.topAnchor.constraint(equalTo: composerBar.topAnchor),
-            hairline.heightAnchor.constraint(equalToConstant: 0.5),
+            hairline.heightAnchor.constraint(equalToConstant: Theme.Layout.pixel),
         ])
 
         // Vertical stack: a hidden attachment strip collapses to zero
@@ -256,72 +293,83 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         composerBar.addSubview(composerStack)
         composerStack.translatesAutoresizingMaskIntoConstraints = false
 
-        attachButton.setImage(UIImage(systemName: "paperclip"), for: .normal)
+        attachButton.setImage(UIImage(systemName: "paperclip", withConfiguration:
+            UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)), for: .normal)
         attachButton.tintColor = Theme.text2
         attachButton.accessibilityLabel = "添加附件"
         attachButton.addAction(UIAction { [weak self] _ in self?.attachTapped() }, for: .touchUpInside)
 
-        inputField.font = .systemFont(ofSize: 17)
+        // TG ChatTextInputPanelNode reference: a growing capsule and independent trailing action.
+        inputField.font = Theme.Font.body
         inputField.textColor = Theme.text
-        inputField.backgroundColor = Theme.bg
-        inputField.layer.cornerRadius = 18
-        inputField.layer.borderWidth = 0.5
-        inputField.layer.borderColor = Theme.sep.cgColor
-        inputField.textContainerInset = UIEdgeInsets(top: 7, left: 12, bottom: 7, right: 12)
+        inputField.tintColor = Theme.accent
+        inputField.backgroundColor = Theme.composerBg
+        inputField.layer.cornerRadius = Theme.Layout.composerRadius
+        inputField.textContainer.lineFragmentPadding = 0
+        inputField.textContainerInset = UIEdgeInsets(top: 9, left: 14, bottom: 8, right: 14)
         inputField.isScrollEnabled = false
         inputField.delegate = self
         inputField.accessibilityLabel = "输入消息"
 
-        sendButton.backgroundColor = Theme.accent
-        sendButton.layer.cornerRadius = 16
-        sendButton.tintColor = .white
-        sendButton.setImage(UIImage(systemName: "arrow.up", withConfiguration:
-            UIImage.SymbolConfiguration(pointSize: 16, weight: .bold)), for: .normal)
-        sendButton.accessibilityLabel = "发送"
+        placeholder.text = "Message"
+        placeholder.textColor = Theme.text2
+        placeholder.font = inputField.font
+        placeholder.isUserInteractionEnabled = false
+        placeholder.isAccessibilityElement = false
+        sendButton.isHidden = true
         sendButton.addAction(UIAction { [weak self] _ in self?.sendTapped() }, for: .touchUpInside)
 
-        for sub in [attachButton, inputField, sendButton] {
+        readOnlyLabel.text = "旧版记录 · 只读"
+        readOnlyLabel.font = Theme.Font.detail
+        readOnlyLabel.textColor = Theme.text2
+        readOnlyLabel.isHidden = legacyAccount == nil
+        for sub in [attachButton, inputField, placeholder, sendButton, readOnlyLabel] {
             inputRow.addSubview(sub)
             sub.translatesAutoresizingMaskIntoConstraints = false
         }
-        inputHeight = inputField.heightAnchor.constraint(equalToConstant: 36)
-        sendWidth = sendButton.widthAnchor.constraint(equalToConstant: 32)
+        inputHeight = inputField.heightAnchor.constraint(equalToConstant: 38)
+        inputLeading = inputField.leadingAnchor.constraint(equalTo: inputRow.leadingAnchor, constant: 44)
+        inputTrailing = inputField.trailingAnchor.constraint(equalTo: inputRow.trailingAnchor, constant: -8)
+        sendWidth = sendButton.widthAnchor.constraint(equalToConstant: Theme.Layout.touchTarget)
         NSLayoutConstraint.activate([
-            composerStack.leadingAnchor.constraint(equalTo: composerBar.leadingAnchor, constant: 8),
-            composerStack.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor, constant: -8),
-            composerStack.topAnchor.constraint(equalTo: composerBar.topAnchor, constant: 6),
+            composerStack.leadingAnchor.constraint(equalTo: composerBar.safeAreaLayoutGuide.leadingAnchor, constant: 4),
+            composerStack.trailingAnchor.constraint(equalTo: composerBar.safeAreaLayoutGuide.trailingAnchor, constant: -4),
+            composerStack.topAnchor.constraint(equalTo: composerBar.topAnchor, constant: 7),
             composerStack.bottomAnchor.constraint(
-                equalTo: composerBar.safeAreaLayoutGuide.bottomAnchor, constant: -6),
+                equalTo: composerBar.safeAreaLayoutGuide.bottomAnchor, constant: -7),
             attachButton.leadingAnchor.constraint(equalTo: inputRow.leadingAnchor),
-            attachButton.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor),
-            attachButton.widthAnchor.constraint(equalToConstant: 36),
-            attachButton.heightAnchor.constraint(equalToConstant: 36),
-            inputField.leadingAnchor.constraint(equalTo: attachButton.trailingAnchor, constant: 6),
+            attachButton.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor, constant: 3),
+            attachButton.widthAnchor.constraint(equalToConstant: Theme.Layout.touchTarget),
+            attachButton.heightAnchor.constraint(equalToConstant: Theme.Layout.touchTarget),
+            inputLeading, inputTrailing,
             inputField.topAnchor.constraint(equalTo: inputRow.topAnchor),
             inputField.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor),
             inputHeight,
-            sendButton.leadingAnchor.constraint(equalTo: inputField.trailingAnchor, constant: 6),
+            placeholder.leadingAnchor.constraint(equalTo: inputField.leadingAnchor, constant: inputField.textContainerInset.left),
+            placeholder.topAnchor.constraint(equalTo: inputField.topAnchor, constant: inputField.textContainerInset.top),
+            readOnlyLabel.centerXAnchor.constraint(equalTo: inputRow.centerXAnchor),
+            readOnlyLabel.centerYAnchor.constraint(equalTo: inputRow.centerYAnchor),
             sendButton.trailingAnchor.constraint(equalTo: inputRow.trailingAnchor),
-            sendButton.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor, constant: -2),
+            sendButton.bottomAnchor.constraint(equalTo: attachButton.bottomAnchor),
             sendWidth,
-            sendButton.heightAnchor.constraint(equalToConstant: 32),
+            sendButton.heightAnchor.constraint(equalToConstant: Theme.Layout.touchTarget),
         ])
         updateSendButton()
     }
 
     /// Grow with content up to 132pt, then scroll inside. A fixed height
-    /// constraint (vs >=36/<=132 + scrolling off) keeps the composer
+    /// constraint (vs >=38/<=132 + scrolling off) keeps the composer
     /// height unambiguous at every line count.
     private func updateInputHeight() {
         let width = inputField.bounds.width
         guard width > 0 else { return }
+        measuredInputWidth = width
         let fit = ceil(inputField.sizeThatFits(
             CGSize(width: width, height: .greatestFiniteMagnitude)).height)
         inputField.isScrollEnabled = fit > 132
-        let target = min(max(fit, 36), 132)
+        let target = min(max(fit, 38), 132)
         if inputHeight.constant != target {
             inputHeight.constant = target
-            view.layoutIfNeeded()
         }
     }
 
@@ -332,8 +380,9 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         scrollDownButton.layer.shadowOpacity = 0.08
         scrollDownButton.layer.shadowRadius = 5
         scrollDownButton.layer.shadowOffset = CGSize(width: 0, height: 2)
-        scrollDownButton.setImage(UIImage(systemName: "chevron.down"), for: .normal)
-        scrollDownButton.tintColor = Theme.text2
+        scrollDownButton.setImage(UIImage(systemName: "chevron.down", withConfiguration:
+            UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)), for: .normal)
+        scrollDownButton.tintColor = Theme.accent
         scrollDownButton.accessibilityLabel = "回到底部"
         scrollDownButton.addAction(UIAction { [weak self] _ in
             self?.scrollToBottom(animated: true)
@@ -342,7 +391,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         }, for: .touchUpInside)
         view.addSubview(scrollDownButton)
         scrollDownButton.translatesAutoresizingMaskIntoConstraints = false
-        unseenBadge.backgroundColor = Theme.accent
+        unseenBadge.backgroundColor = Theme.primaryFill
         unseenBadge.textColor = .white
         unseenBadge.font = .systemFont(ofSize: 12, weight: .medium)
         unseenBadge.textAlignment = .center
@@ -352,7 +401,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         view.addSubview(unseenBadge)
         unseenBadge.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            scrollDownButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            scrollDownButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -12),
             scrollDownButton.bottomAnchor.constraint(equalTo: composerBar.topAnchor, constant: -12),
             scrollDownButton.widthAnchor.constraint(equalToConstant: 40),
             scrollDownButton.heightAnchor.constraint(equalToConstant: 40),
@@ -395,6 +444,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         if let account {
             titleLabel.text = Format.accountTitle(account)
             navAvatar.configure(id: account.id, title: Format.accountTitle(account), fontSize: 15)
+            let lowQuota = (Format.minRemaining(account.quota) ?? 100) < 20 && !account.expired
+            let identity = account.email.isEmpty || account.email == titleLabel.text ? "Hark" : account.email
             if busy == .send {
                 subtitleLabel.text = "正在输入…"
                 subtitleLabel.textColor = Theme.accent
@@ -408,17 +459,11 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
                 subtitleLabel.text = "待确认请求"
                 subtitleLabel.textColor = Theme.accent
             } else {
-                subtitleLabel.text = Format.quotaSummary(account.quota)
-                    ?? (account.email.isEmpty ? "Hark" : account.email)
+                subtitleLabel.text = lowQuota ? identity : (Format.quotaSummary(account.quota) ?? identity)
                 subtitleLabel.textColor = Theme.text2
             }
-            if let minRemaining = Format.minRemaining(account.quota), minRemaining < 20,
-               !account.expired {
-                pinnedBar.isHidden = false
-                pinnedBody.text = Format.quotaSummary(account.quota)
-            } else {
-                pinnedBar.isHidden = true
-            }
+            pinnedBar.isHidden = !lowQuota
+            pinnedBody.text = Format.quotaSummary(account.quota)
         } else if let legacyAccount {
             titleLabel.text = legacyAccount.alias
             navAvatar.configure(id: legacyAccount.id, title: legacyAccount.alias, fontSize: 15)
@@ -426,33 +471,20 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             subtitleLabel.textColor = Theme.text2
             pinnedBar.isHidden = true
         }
-        tableView.contentInset.top = pinnedBar.isHidden ? 8 : 52
+        navigationItem.titleView?.accessibilityValue = [titleLabel.text, subtitleLabel.text]
+            .compactMap { $0 }.joined(separator: "，")
+        tableView.contentInset.top = pinnedBar.isHidden ? 0 : 38
+        tableView.verticalScrollIndicatorInsets.top = tableView.contentInset.top
 
         // Composer variant
         let expired = account?.expired ?? false
         let legacy = legacyAccount != nil
-        // Expired: keep the input visible but disabled so the composer
-        // layout stays put; hiding it left the re-login button squeezed
-        // into the 32pt send slot (and possibly still hidden).
         inputField.isHidden = legacy
         inputField.isEditable = !expired
         inputField.alpha = expired ? 0.5 : 1
         attachButton.isHidden = expired || legacy
-        attachButton.alpha = expired ? 0 : 1
-        sendButton.isHidden = legacy
-        sendWidth.constant = expired ? 76 : 32
-        if expired {
-            sendButton.isHidden = false
-            sendButton.alpha = 1
-            sendButton.backgroundColor = Theme.accent
-            sendButton.setImage(nil, for: .normal)
-            sendButton.setTitle("重新登录", for: .normal)
-            sendButton.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
-            sendButton.layer.cornerRadius = 14
-        } else {
-            sendButton.setTitle(nil, for: .normal)
-            updateSendButton()
-        }
+        inputLeading.constant = expired ? 8 : Theme.Layout.touchTarget
+        updateSendButton()
 
         updateEmptyView()
         buildRows()
@@ -542,15 +574,17 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private func setupEmptyView() {
         emptyView.isHidden = true
         let icon = UIImageView(image: UIImage(systemName: "bubble.left.and.bubble.right"))
-        icon.tintColor = Theme.text3
+        icon.tintColor = Theme.accent.withAlphaComponent(0.72)
         icon.contentMode = .scaleAspectFit
-        emptyTitle.font = .systemFont(ofSize: 17, weight: .semibold)
+        emptyTitle.font = Theme.Font.title
         emptyTitle.textColor = Theme.text
         emptyTitle.textAlignment = .center
-        emptyDetail.font = .systemFont(ofSize: 14)
+        emptyDetail.font = Theme.Font.preview
         emptyDetail.textColor = Theme.text2
         emptyDetail.textAlignment = .center
         emptyDetail.numberOfLines = 0
+        emptyView.backgroundColor = Theme.composerBg
+        Theme.round(emptyView, radius: Theme.Layout.bubbleRadius)
         emptyRetry.setTitle("重新同步", for: .normal)
         emptyRetry.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
         emptyRetry.addAction(UIAction { [weak self] _ in
@@ -569,13 +603,13 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         NSLayoutConstraint.activate([
             emptyView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
             emptyView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
-            emptyView.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -40),
+            emptyView.centerYAnchor.constraint(equalTo: tableView.centerYAnchor),
             icon.widthAnchor.constraint(equalToConstant: 52),
             icon.heightAnchor.constraint(equalToConstant: 52),
-            stack.leadingAnchor.constraint(equalTo: emptyView.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: emptyView.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: emptyView.topAnchor),
-            stack.bottomAnchor.constraint(equalTo: emptyView.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: emptyView.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: emptyView.trailingAnchor, constant: -16),
+            stack.topAnchor.constraint(equalTo: emptyView.topAnchor, constant: 20),
+            stack.bottomAnchor.constraint(equalTo: emptyView.bottomAnchor, constant: -20),
         ])
         let refresh = UIRefreshControl()
         refresh.addTarget(self, action: #selector(pullSync), for: .valueChanged)
@@ -661,7 +695,11 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         let overlap = max(0, view.bounds.maxY - frame.minY)
         composerBottom?.constant = -overlap
         let duration = note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
-        UIView.animate(withDuration: duration) { self.view.layoutIfNeeded() }
+        let curve = note.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? 0
+        UIView.animate(withDuration: duration, delay: 0,
+                       options: [.beginFromCurrentState, UIView.AnimationOptions(rawValue: curve << 16)]) {
+            self.view.layoutIfNeeded()
+        }
         if overlap > 0, inputField.isFirstResponder, nearBottom, finder.query == nil {
             scrollToBottom(animated: false)
         }
@@ -672,24 +710,48 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     func textViewDidChange(_ textView: UITextView) { updateSendButton(); updateInputHeight() }
 
     private func updateSendButton() {
-        if account?.expired == true { return }
+        let expired = account?.expired == true
         let isBusy = busy == .send || busy == .approval
-        if isBusy {
-            sendButton.backgroundColor = Theme.danger
-            sendButton.setImage(UIImage(systemName: "stop.fill", withConfiguration:
-                UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)), for: .normal)
-            sendButton.accessibilityLabel = "停止等待"
-            sendButton.isHidden = false
-            sendButton.alpha = 1
-            return
-        }
-        sendButton.backgroundColor = Theme.accent
-        sendButton.setImage(UIImage(systemName: "arrow.up", withConfiguration:
-            UIImage.SymbolConfiguration(pointSize: 16, weight: .bold)), for: .normal)
-        sendButton.accessibilityLabel = "发送"
-        let hasContent = !inputField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let text = inputField.text ?? ""
+        let hasContent = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !pendingFiles.isEmpty
-        sendButton.isHidden = !hasContent || importing
+        placeholder.isHidden = !text.isEmpty || legacyAccount != nil
+        placeholder.text = expired ? "登录已过期" : "Message"
+        let visible = legacyAccount == nil && (expired || isBusy || (hasContent && !importing))
+        let appearing = visible && sendButton.isHidden
+        sendWidth.constant = expired ? 100 : Theme.Layout.touchTarget
+        inputTrailing.constant = visible ? -(sendWidth.constant + 2) : -8
+        sendButton.isHidden = !visible
+        guard visible else { return }
+
+        var config = UIButton.Configuration.filled()
+        config.cornerStyle = .capsule
+        config.contentInsets = .zero
+        config.background.backgroundInsets = NSDirectionalEdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 5)
+        config.baseForegroundColor = .white
+        config.baseBackgroundColor = isBusy && !expired ? Theme.danger : Theme.primaryFill
+        if expired {
+            config.title = "重新登录"
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { base in
+                var result = base
+                result.font = Theme.Font.emphasis
+                return result
+            }
+            sendButton.accessibilityLabel = "重新登录"
+        } else {
+            config.image = UIImage(systemName: isBusy ? "stop.fill" : "arrow.up", withConfiguration:
+                UIImage.SymbolConfiguration(pointSize: isBusy ? 13 : 18, weight: .bold))
+            sendButton.accessibilityLabel = isBusy ? "停止等待" : "发送"
+        }
+        sendButton.configuration = config
+        if appearing, view.window != nil, !UIAccessibility.isReduceMotionEnabled {
+            sendButton.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
+            sendButton.alpha = 0
+            UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+                self.sendButton.transform = .identity
+                self.sendButton.alpha = 1
+            }
+        }
     }
 
     private func sendTapped() {
@@ -709,7 +771,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             let sheet = SheetViewController(title: "有待确认的请求")
             let body = UILabel()
             body.text = "发送新消息前需要先放弃待审批的请求。"
-            body.font = .systemFont(ofSize: 14)
+            body.font = Theme.Font.preview
             body.textColor = Theme.text2
             body.textAlignment = .center
             body.numberOfLines = 0
@@ -789,21 +851,24 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func attachTapped() {
-        let alert = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-        alert.addAction(UIAlertAction(title: "照片", style: .default) { [weak self] _ in
-            let picker = UIImagePickerController()
-            picker.sourceType = .photoLibrary
-            picker.delegate = self
-            self?.present(picker, animated: true)
-        })
-        alert.addAction(UIAlertAction(title: "文件", style: .default) { [weak self] _ in
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item])
-            picker.delegate = self
-            picker.allowsMultipleSelection = true
-            self?.present(picker, animated: true)
-        })
-        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
-        present(alert, animated: true)
+        let sheet = SheetViewController(title: "添加附件")
+        sheet.addAction(title: "照片", symbol: "photo", style: .normal) { [weak self, weak sheet] in
+            sheet?.dismiss(animated: true) {
+                let picker = UIImagePickerController()
+                picker.sourceType = .photoLibrary
+                picker.delegate = self
+                self?.present(picker, animated: true)
+            }
+        }
+        sheet.addAction(title: "文件", symbol: "folder", style: .normal) { [weak self, weak sheet] in
+            sheet?.dismiss(animated: true) {
+                let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item])
+                picker.delegate = self
+                picker.allowsMultipleSelection = true
+                self?.present(picker, animated: true)
+            }
+        }
+        present(sheet, animated: true)
     }
 
     private func addFile(name: String, mime: String, data: Data) {
@@ -824,21 +889,24 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         }
         attachmentStrip.isHidden = pendingFiles.isEmpty
         for (index, file) in pendingFiles.enumerated() {
-            let tile = UILabel()
-            tile.text = Format.fileExtLabel(file.name)
-            tile.font = .systemFont(ofSize: 10, weight: .semibold)
-            tile.textColor = .white
-            tile.textAlignment = .center
-            tile.backgroundColor = Theme.accent
-            tile.layer.cornerRadius = 6
-            tile.clipsToBounds = true
-            tile.widthAnchor.constraint(equalToConstant: 36).isActive = true
-            tile.heightAnchor.constraint(equalToConstant: 36).isActive = true
-            tile.isUserInteractionEnabled = true
-            tile.tag = index
-            tile.accessibilityLabel = "移除附件"
-            tile.addGestureRecognizer(UITapGestureRecognizer(
-                target: self, action: #selector(removeAttachment(_:))))
+            let tile = UIButton(type: .system)
+            var config = UIButton.Configuration.tinted()
+            config.title = Format.fileExtLabel(file.name)
+            config.image = UIImage(systemName: "xmark", withConfiguration:
+                UIImage.SymbolConfiguration(pointSize: 8, weight: .semibold))
+            config.imagePlacement = .trailing
+            config.imagePadding = 4
+            config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
+            config.cornerStyle = .capsule
+            config.baseForegroundColor = Theme.accent
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { base in
+                var result = base
+                result.font = .systemFont(ofSize: 10, weight: .semibold)
+                return result
+            }
+            tile.configuration = config
+            tile.accessibilityLabel = "移除附件：\(file.name)"
+            tile.addAction(UIAction { [weak self] _ in self?.removeAttachment(at: index) }, for: .touchUpInside)
             attachmentStrip.addArrangedSubview(tile)
         }
         if !pendingFiles.isEmpty {
@@ -846,15 +914,15 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             label.text = "附件 · \(pendingFiles.count) 个  "
                 + pendingFiles.map { "\($0.name)（\(Format.fileSize($0.data.count))）" }
                     .joined(separator: "、")
-            label.font = .systemFont(ofSize: 14)
+            label.font = Theme.Font.detail
             label.textColor = Theme.text2
             label.lineBreakMode = .byTruncatingTail
             attachmentStrip.addArrangedSubview(label)
         }
     }
 
-    @objc private func removeAttachment(_ gesture: UITapGestureRecognizer) {
-        guard let index = gesture.view?.tag, pendingFiles.indices.contains(index) else { return }
+    private func removeAttachment(at index: Int) {
+        guard pendingFiles.indices.contains(index) else { return }
         pendingFiles.remove(at: index)
         refreshAttachmentStrip()
         updateSendButton()
@@ -911,7 +979,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     @objc private func finderTapped() {
         let priorQuery = finder.query
-        let alert = UIAlertController(title: "搜索当前对话", message: nil, preferredStyle: .alert)
+        let alert = Theme.alert(title: "搜索当前对话")
         alert.addTextField { field in
             field.text = priorQuery
             field.placeholder = "搜索当前对话"
@@ -977,7 +1045,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             let message = messages[index]
             cell.configure(message: message, groupFirst: first, groupLast: last,
                            legacy: legacyAccount != nil, highlight: finder.query,
-                           cookieHeader: cachedCookieHeader)
+                           cookieHeader: cachedCookieHeader, rowWidth: tableView.bounds.width)
             cell.onAlert = { [weak self] in self?.showMessageSheet(message: message) }
             cell.onLink = { [weak self] url in self?.openLink(url) }
             if cell.contentView.gestureRecognizers?
@@ -1045,7 +1113,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         } else {
             body.text = "消息可能已送达，重试可能重复发送。删除只移除本地记录。"
         }
-        body.font = .systemFont(ofSize: 14)
+        body.font = Theme.Font.preview
         body.textColor = Theme.text2
         body.textAlignment = .center
         body.numberOfLines = 0
@@ -1115,7 +1183,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 }
 
 final class DatePillCell: UITableViewCell {
-    private let pill = UILabel()
+    private let pill = InsetLabel(insets: UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10))
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         backgroundColor = .clear
@@ -1137,7 +1205,7 @@ final class DatePillCell: UITableViewCell {
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func configure(text: String) { pill.text = "  \(text)  " }
+    func configure(text: String) { pill.text = text }
 }
 
 final class TypingCell: UITableViewCell {
@@ -1155,10 +1223,10 @@ final class TypingCell: UITableViewCell {
         contentView.addSubview(bubble)
         bubble.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            bubble.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            bubble.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
-            bubble.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
-            bubble.widthAnchor.constraint(lessThanOrEqualTo: contentView.widthAnchor, multiplier: 0.78),
+            bubble.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Theme.Layout.bubbleEdge),
+            bubble.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Theme.Layout.groupGap),
+            bubble.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            bubble.widthAnchor.constraint(lessThanOrEqualTo: contentView.widthAnchor, multiplier: Theme.Layout.bubbleFraction),
         ])
         dots.axis = .horizontal
         dots.spacing = 5
@@ -1171,32 +1239,34 @@ final class TypingCell: UITableViewCell {
             dotViews.append(dot)
             dots.addArrangedSubview(dot)
         }
-        bubble.addSubview(dots)
-        dots.translatesAutoresizingMaskIntoConstraints = false
-        streamingLabel.font = .systemFont(ofSize: 17)
+        streamingLabel.font = Theme.Font.body
         streamingLabel.textColor = Theme.text
         streamingLabel.numberOfLines = 0
-        bubble.addSubview(streamingLabel)
-        streamingLabel.translatesAutoresizingMaskIntoConstraints = false
+        let stack = UIStackView(arrangedSubviews: [dots, streamingLabel])
+        stack.axis = .vertical
+        stack.alignment = .leading
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.layoutMargins = Theme.Layout.bubblePadding
+        bubble.addSubview(stack)
+        stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            dots.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 14),
-            dots.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -14),
-            dots.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 14),
-            dots.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -14),
-            streamingLabel.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 12),
-            streamingLabel.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -12),
-            streamingLabel.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 6),
-            streamingLabel.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -7),
+            stack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: bubble.trailingAnchor),
+            stack.topAnchor.constraint(equalTo: bubble.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bubble.bottomAnchor),
+            bubble.heightAnchor.constraint(greaterThanOrEqualToConstant: 35),
         ])
+        dots.alignment = .center
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func configure(streamingText: String) {
+        dotViews.forEach { $0.layer.removeAllAnimations() }
         if streamingText.isEmpty {
             streamingLabel.isHidden = true
             dots.isHidden = false
+            guard !UIAccessibility.isReduceMotionEnabled else { return }
             for (i, dot) in dotViews.enumerated() {
-                dot.layer.removeAllAnimations()
                 let anim = CABasicAnimation(keyPath: "opacity")
                 anim.fromValue = 0.35
                 anim.toValue = 1
@@ -1230,8 +1300,8 @@ final class ApprovalCell: UITableViewCell {
         contentView.addSubview(bubble)
         bubble.translatesAutoresizingMaskIntoConstraints = false
         titleLabel.text = "需要审批"
-        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
-        titleLabel.textColor = Theme.text
+        titleLabel.font = Theme.Font.emphasis
+        titleLabel.textColor = Theme.accent
         summaryLabel.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
         summaryLabel.textColor = Theme.text
         summaryLabel.numberOfLines = 6
@@ -1248,9 +1318,9 @@ final class ApprovalCell: UITableViewCell {
         contentView.addSubview(buttonsStack)
         buttonsStack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            bubble.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            bubble.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
-            bubble.widthAnchor.constraint(lessThanOrEqualTo: contentView.widthAnchor, multiplier: 0.78),
+            bubble.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Theme.Layout.bubbleEdge),
+            bubble.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Theme.Layout.groupGap),
+            bubble.widthAnchor.constraint(lessThanOrEqualTo: contentView.widthAnchor, multiplier: Theme.Layout.bubbleFraction),
             bubble.widthAnchor.constraint(greaterThanOrEqualToConstant: 220),
             stack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 12),
             stack.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -12),
@@ -1300,14 +1370,15 @@ final class ApprovalCell: UITableViewCell {
 
     private func makeButton(title: String, destructive: Bool, busy: Bool,
                             cornerRadius: CGFloat) -> UIButton {
-        let button = UIButton(type: .system)
+        let button = PressButton(frame: .zero)
+        button.pressedFill = Theme.cellPress
         button.setTitle(title, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+        button.titleLabel?.font = Theme.Font.emphasis
         button.titleLabel?.lineBreakMode = .byTruncatingTail
         button.setTitleColor(destructive ? Theme.danger : Theme.text, for: .normal)
         button.backgroundColor = Theme.inlineBtn
-        button.layer.cornerRadius = cornerRadius
-        button.heightAnchor.constraint(equalToConstant: 40).isActive = true
+        Theme.round(button, radius: cornerRadius)
+        button.heightAnchor.constraint(equalToConstant: Theme.Layout.touchTarget).isActive = true
         button.isEnabled = !busy
         button.alpha = busy ? 0.4 : 1
         return button
