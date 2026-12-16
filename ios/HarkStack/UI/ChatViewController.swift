@@ -112,10 +112,16 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         let appearance = UINavigationBarAppearance()
-        appearance.configureWithTransparentBackground()
-        appearance.shadowColor = .clear
-        navigationController?.navigationBar.standardAppearance = appearance
-        navigationController?.navigationBar.scrollEdgeAppearance = appearance
+        appearance.configureWithDefaultBackground()
+        appearance.backgroundEffect = UIBlurEffect(style: .systemMaterial)
+        appearance.backgroundColor = Theme.navBg
+        appearance.shadowColor = Theme.sep
+        // Scope the chat appearance to its item so pushing account info
+        // and interactive back gestures keep each screen's own chrome.
+        navigationItem.standardAppearance = appearance
+        navigationItem.compactAppearance = appearance
+        navigationItem.scrollEdgeAppearance = appearance
+        navigationItem.compactScrollEdgeAppearance = appearance
 
         // Keyboard notifications are ignored off-screen; don't come back
         // with the composer stuck in the raised position.
@@ -171,20 +177,6 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         // Determinate size so the nav bar can lay out (and truncate)
         // instead of squeezing the back button down to "Back".
         titleButton.frame = CGRect(x: 0, y: 0, width: 206, height: 44)
-        let titleGlass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-        titleGlass.layer.cornerRadius = 22
-        titleGlass.clipsToBounds = true
-        titleGlass.layer.borderWidth = 0.5
-        titleGlass.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
-        titleGlass.isUserInteractionEnabled = false
-        titleButton.insertSubview(titleGlass, at: 0)
-        titleGlass.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            titleGlass.topAnchor.constraint(equalTo: titleButton.topAnchor),
-            titleGlass.leadingAnchor.constraint(equalTo: titleButton.leadingAnchor),
-            titleGlass.bottomAnchor.constraint(equalTo: titleButton.bottomAnchor),
-            titleGlass.trailingAnchor.constraint(equalTo: titleButton.trailingAnchor)
-        ])
         titleButton.addSubview(titleStack)
         titleStack.translatesAutoresizingMaskIntoConstraints = false
         titleStack.isUserInteractionEnabled = false
@@ -197,39 +189,27 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         titleButton.addAction(UIAction { [weak self] _ in self?.openInfo() }, for: .touchUpInside)
         navigationItem.titleView = titleButton
 
-        func glassItem(_ control: UIView) -> UIBarButtonItem {
-            let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-            glass.layer.cornerRadius = 20
-            glass.clipsToBounds = true
-            glass.layer.borderWidth = 0.5
-            glass.layer.borderColor = UIColor.white.withAlphaComponent(0.35).cgColor
-            let content = glass.contentView
-            content.addSubview(control)
-            control.translatesAutoresizingMaskIntoConstraints = false
-            NSLayoutConstraint.activate([
-                glass.widthAnchor.constraint(equalToConstant: 40),
-                glass.heightAnchor.constraint(equalToConstant: 40),
-                control.topAnchor.constraint(equalTo: content.topAnchor),
-                control.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-                control.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-                control.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            ])
-            return UIBarButtonItem(customView: glass)
-        }
-
-        let search = UIButton(type: .system)
-        search.setImage(UIImage(systemName: "magnifyingglass", withConfiguration:
-            UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)), for: .normal)
-        search.addTarget(self, action: #selector(finderTapped), for: .touchUpInside)
+        let search = UIBarButtonItem(barButtonSystemItem: .search, target: self,
+                                     action: #selector(finderTapped))
         search.accessibilityLabel = "搜索对话"
 
-        let avatarTap = UITapGestureRecognizer(target: self, action: #selector(openInfo))
-        navAvatar.addGestureRecognizer(avatarTap)
-        navAvatar.isUserInteractionEnabled = true
-        navAvatar.isAccessibilityElement = true
-        navAvatar.accessibilityTraits = .button
-        navAvatar.accessibilityLabel = "账号信息"
-        navigationItem.rightBarButtonItems = [glassItem(navAvatar), glassItem(search)]
+        // Telegram's compact avatar sits inside a full 44pt hit target.
+        let avatarButton = PressButton(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
+        avatarButton.accessibilityLabel = "账号信息"
+        avatarButton.addAction(UIAction { [weak self] _ in self?.openInfo() }, for: .touchUpInside)
+        avatarButton.addSubview(navAvatar)
+        navAvatar.isUserInteractionEnabled = false
+        navAvatar.isAccessibilityElement = false
+        navAvatar.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            avatarButton.widthAnchor.constraint(equalToConstant: 44),
+            avatarButton.heightAnchor.constraint(equalToConstant: 44),
+            navAvatar.centerXAnchor.constraint(equalTo: avatarButton.centerXAnchor),
+            navAvatar.centerYAnchor.constraint(equalTo: avatarButton.centerYAnchor),
+            navAvatar.widthAnchor.constraint(equalToConstant: 37),
+            navAvatar.heightAnchor.constraint(equalToConstant: 37),
+        ])
+        navigationItem.rightBarButtonItems = [UIBarButtonItem(customView: avatarButton), search]
     }
 
     private func setupTable() {
