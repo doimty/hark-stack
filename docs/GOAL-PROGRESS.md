@@ -219,6 +219,8 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 失败证据明确：账号信息已成功 push，原生 back 在 hierarchy 中 label=`返回`，UIKit 未把前一页 UIBarButtonItem 的 identifier 传给原生返回按钮，导致测试找不到 `info.back`；改查该导航栏明确的原生无障碍标题，保留边缘返回。同步失败横幅已真实出现，hierarchy 高 44、table 紧接其下，日期在 table 内；测试却以无容差 `>=44` 比较得到 `43.999999999999986` 误失败，改为半点容差，不改变生产横幅大小/避让断言。生成中的流式文本、44×45 停止槽及真实停止点击通过并已有截图；Google/Apple/邮箱整组通过。浅/深色完整 30 页面和视觉验收仍待下一轮，不能称新 UI 通过。
 
+预览容量取消补记：修复提交 `f896436340d8309a7834e931c01941e84d630780` 已核对预览远端为直接父提交 `028fc82` 后，经 deploy key SSH 普通快进推 `feat/ui-scale-preview`，main 保持 `4bb870d`。[CI 49839827692](https://github.com/doimty/hark-stack/actions/runs/49839827692) 于 16:14 UTC 后确认终态：测试 job `153570150820` 排队约 15 分钟后 cancelled，steps 为空；注释明确为 hosted runner 多次分配失败、internal server error 及 macOS arm64 容量不足。UI `153582198992`、IPA `153582201052` 均 skipped，artifacts 为空。本轮未执行新测试，不代表前轮修复通过或失败；没有因轮询超时、换机消息或排队时长另开运行。依既有授权仅提交本段记录重触发预览完整 CI，仍不推 main。首轮 hierarchy 还发现标题按钮被 UIKit 压到约 34pt 高，后续将独立修正其实际 fitting size 并验证；该未完成修复留在工作区，不混入本次 docs-only 重试。截图视觉验收与 iOS 15.1.1 真机验收均未完成。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
