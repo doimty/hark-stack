@@ -35,6 +35,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
     private let navAvatar = AvatarView()
+    private var titleWidth: NSLayoutConstraint!
     private var titleHeight: NSLayoutConstraint!
     private var titleGlassHeight: NSLayoutConstraint!
     private var controlsHeight: NSLayoutConstraint!
@@ -174,6 +175,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
                 ? Theme.Layout.Navigation.compactTitleWidth : Theme.Layout.Navigation.titleWidth
             let width = max(Theme.Layout.Navigation.minimumTitleWidth, min(preferred, available))
             titleView.preferredWidth = width
+            titleWidth.constant = width
             let height = compact ? Theme.Layout.Navigation.compactHeight : Theme.Layout.Navigation.height
             let glassHeight = compact ? Theme.Layout.Navigation.compactGlassHeight : Theme.Layout.Navigation.glassHeight
             titleView.preferredHeight = height
@@ -230,9 +232,14 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         titleButton.addSubview(titleStack)
         titleStack.translatesAutoresizingMaskIntoConstraints = false
         titleStack.isUserInteractionEnabled = false
+        // UINavigationBar also performs Auto Layout fitting. The labels'
+        // compression resistance must not expand a long title beyond the
+        // preferred navigation width supplied by the button.
+        titleWidth = titleButton.widthAnchor.constraint(equalToConstant: Theme.Layout.Navigation.titleWidth)
         titleHeight = titleButton.heightAnchor.constraint(equalToConstant: Theme.Layout.Navigation.height)
         titleGlassHeight = titleGlass.heightAnchor.constraint(equalToConstant: Theme.Layout.Navigation.glassHeight)
         NSLayoutConstraint.activate([
+            titleWidth,
             titleHeight,
             titleGlass.leadingAnchor.constraint(equalTo: titleButton.leadingAnchor),
             titleGlass.trailingAnchor.constraint(equalTo: titleButton.trailingAnchor),
