@@ -36,6 +36,12 @@ final class HarkStackUITests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        if let app {
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = name + "-hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
     }
 
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -114,6 +120,8 @@ final class HarkStackUITests: XCTestCase {
             let header = app.buttons["chat.header"]
             XCTAssertTrue(header.waitForExistence(timeout: 15))
             XCTAssertTrue((header.value as? String)?.contains("UI 会话 20") == true)
+            XCTAssertEqual(header.frame.height, 44, accuracy: 1)
+            XCTAssertEqual(header.frame.width, 184, accuracy: 1)
             XCTAssertTrue(app.buttons["chat.avatar"].isHittable)
             XCTAssertTrue(app.buttons["chat.search"].isHittable)
             let incoming = element("message.text.fixture-assistant")
@@ -164,6 +172,26 @@ final class HarkStackUITests: XCTestCase {
             capture("attachments-grid-\(style)")
             tap(app.buttons["attachments.cancel"])
             XCTAssertTrue(header.waitForExistence(timeout: 5))
+
+            launch(accounts: true, dark: dark, fixtures: ["--fixture-long-title"])
+            tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
+            let longHeader = app.buttons["chat.header"]
+            XCTAssertTrue(longHeader.waitForExistence(timeout: 15))
+            XCTAssertTrue((longHeader.value as? String)?.contains("A long account title") == true)
+            XCTAssertEqual(longHeader.frame.height, 44, accuracy: 1)
+            XCTAssertEqual(longHeader.frame.width, 184, accuracy: 1)
+            XCTAssertLessThanOrEqual(longHeader.frame.maxX, app.buttons["chat.search"].frame.minX)
+            XCTAssertTrue(app.buttons["chat.search"].isHittable)
+            XCTAssertTrue(app.buttons["chat.avatar"].isHittable)
+            capture("chat-title-long-\(style)")
+            tap(app.buttons["chat.search"])
+            let finder = app.alerts["搜索当前对话"]
+            XCTAssertTrue(finder.waitForExistence(timeout: 5))
+            tap(finder.buttons["取消"])
+            tap(app.buttons["chat.avatar"])
+            XCTAssertTrue(app.navigationBars["账号信息"].waitForExistence(timeout: 5))
+            tap(app.navigationBars["账号信息"].buttons["返回"])
+            XCTAssertTrue(longHeader.waitForExistence(timeout: 5))
         }
     }
 

@@ -4,7 +4,7 @@ import UIKit
 /// Hark's light/dark pairs build on docs/ui-spec.md §3, with stronger contrast for small text.
 enum Theme {
     /// Shared UIKit scale. Component sizes below are named adaptations of the
-    /// Telegram 871072ba reference; source links and differences live in ui-spec.
+    /// Telegram 871072ba reference; source links and differences live in docs/uikit-scale.md.
     enum Space {
         static let hairline: CGFloat = 1
         static let xxs: CGFloat = 2
@@ -52,6 +52,7 @@ enum Theme {
         static let small = Space.regular
         static let navigation: CGFloat = 18
         static let attachment: CGFloat = 20
+        static let tab: CGFloat = 24
         static let send: CGFloat = 15
         static let stop: CGFloat = 11
         static let banner: CGFloat = 16
@@ -127,6 +128,8 @@ enum Theme {
         enum Navigation {
             static let height: CGFloat = 44
             static let glassHeight: CGFloat = 40
+            static let compactHeight: CGFloat = 32
+            static let compactGlassHeight: CGFloat = 28
             static let avatar: CGFloat = 28
             static let titleWidth: CGFloat = 184
             static let titleHorizontalInset = Space.regular
@@ -172,6 +175,12 @@ enum Theme {
             static let compactHeight: CGFloat = 570
             static let narrowWidth: CGFloat = 350
             static let markSize: CGFloat = 36
+            static let headingTracking: CGFloat = -0.5
+            static let focusBorder: CGFloat = 1.5
+            static let focusHalo: CGFloat = 3
+            static let bodyLineHeight: CGFloat = 1.35
+            static let headingLineHeight: CGFloat = 1.25
+            static let noticeLineHeight: CGFloat = 1.45
         }
 
         /// Intrinsic vector geometry, scaled as a unit rather than used as
@@ -311,7 +320,7 @@ final class InsetLabel: UILabel {
     }
 }
 
-final class PressButton: UIButton {
+class PressButton: UIButton {
     var pressedFill: UIColor?
     private var restingFill: UIColor?
 
@@ -328,6 +337,31 @@ final class PressButton: UIButton {
                 }
             }
         }
+    }
+}
+
+/// A navigation title is laid out by UINavigationBar using its fitting size.
+/// A UIButton without a title/image otherwise shrinks to its arranged labels,
+/// even when its initial frame is 44pt high.
+final class NavigationTitleButton: PressButton {
+    var preferredWidth = Theme.Layout.Navigation.titleWidth {
+        didSet {
+            if preferredWidth != oldValue { invalidateIntrinsicContentSize() }
+        }
+    }
+    var preferredHeight = Theme.Layout.Navigation.height {
+        didSet {
+            if preferredHeight != oldValue { invalidateIntrinsicContentSize() }
+        }
+    }
+
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: preferredWidth, height: preferredHeight)
+    }
+
+    override func sizeThatFits(_ size: CGSize) -> CGSize {
+        let width = size.width > 0 ? min(preferredWidth, size.width) : preferredWidth
+        return CGSize(width: width, height: preferredHeight)
     }
 }
 
@@ -361,8 +395,8 @@ final class GlassSurfaceView: UIVisualEffectView {
 
     /// A capsule for UIKit's native back item. Keeping the native item also
     /// preserves its edge-swipe transition and navigation accessibility.
-    static func navigationButtonImage(traits: UITraitCollection) -> UIImage {
-        let side = Theme.Layout.Navigation.glassHeight
+    static func navigationButtonImage(traits: UITraitCollection, compact: Bool) -> UIImage {
+        let side = compact ? Theme.Layout.Navigation.compactGlassHeight : Theme.Layout.Navigation.glassHeight
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
             let rect = CGRect(x: 0, y: 0, width: side, height: side)
                 .insetBy(dx: Theme.Layout.pixel, dy: Theme.Layout.pixel)

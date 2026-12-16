@@ -26,6 +26,65 @@ final class ChatScaleLayoutTests: XCTestCase {
         }
     }
 
+    @MainActor func testNativeNavigationKeepsTitleHitAreaAndGlassSize() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let root = UIViewController()
+        root.title = "对话"
+        root.navigationItem.backButtonDisplayMode = .minimal
+        let navigation = UINavigationController(rootViewController: root)
+        let chat = ChatViewController(store: AccountStore(directory: directory), accountId: UUID().uuidString)
+        navigation.pushViewController(chat, animated: false)
+        let host = UIViewController()
+        host.addChild(navigation)
+        host.view.addSubview(navigation.view)
+        navigation.view.frame = host.view.bounds
+        navigation.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        navigation.didMove(toParent: host)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let title = try XCTUnwrap(chat.navigationItem.titleView as? NavigationTitleButton)
+        let glass = try XCTUnwrap(title.subviews.compactMap { $0 as? GlassSurfaceView }.first)
+        let titleStack = try XCTUnwrap(title.subviews.compactMap { $0 as? UIStackView }.first)
+        let heading = try XCTUnwrap(titleStack.arrangedSubviews.first as? UILabel)
+        for (width, height, compact) in [(CGFloat(320), CGFloat(600), false), (390, 600, false),
+                                         (844, 390, true), (390, 600, false)] {
+            host.setOverrideTraitCollection(UITraitCollection(verticalSizeClass: compact ? .compact : .regular),
+                                            forChild: navigation)
+            window.frame.size = CGSize(width: width, height: height)
+            window.setNeedsLayout()
+            window.layoutIfNeeded()
+            for text in ["UI 会话 20", "A long account title that must truncate inside the glass"] {
+                heading.text = text
+                navigation.view.setNeedsLayout()
+                navigation.view.layoutIfNeeded()
+                navigation.navigationBar.setNeedsLayout()
+                navigation.navigationBar.layoutIfNeeded()
+                title.layoutIfNeeded()
+                XCTAssertEqual(navigation.traitCollection.verticalSizeClass, compact ? .compact : .regular)
+                XCTAssertEqual(chat.traitCollection.verticalSizeClass, navigation.traitCollection.verticalSizeClass)
+                XCTAssertEqual(title.bounds.height, compact ? 32 : 44, accuracy: 1)
+                XCTAssertLessThanOrEqual(title.bounds.width, title.preferredWidth + 1)
+                XCTAssertGreaterThanOrEqual(title.bounds.width, 96)
+                XCTAssertLessThanOrEqual(title.bounds.width, 184)
+                XCTAssertEqual(glass.bounds.height, compact ? 28 : 40, accuracy: 1)
+                XCTAssertEqual(glass.bounds.width, title.bounds.width, accuracy: 1)
+                let headingFrame = heading.convert(heading.bounds, to: title)
+                XCTAssertGreaterThan(headingFrame.width, 0)
+                XCTAssertTrue(title.bounds.insetBy(dx: -1, dy: -1).contains(headingFrame))
+                let appearance = compact ? chat.navigationItem.compactAppearance : chat.navigationItem.standardAppearance
+                let backImage = try XCTUnwrap(appearance?.backButtonAppearance.normal.backgroundImage)
+                XCTAssertEqual(backImage.size.height, compact ? 28 : 40, accuracy: 1)
+                let search: UIButton = try element("chat.search", in: navigation.navigationBar)
+                let titleFrame = title.convert(title.bounds, to: navigation.navigationBar)
+                let searchFrame = search.convert(search.bounds, to: navigation.navigationBar)
+                XCTAssertLessThanOrEqual(titleFrame.maxX, searchFrame.minX)
+            }
+        }
+    }
+
     @MainActor func testMultilineComposerAndBannerLeaveTranscriptSpaceAtNarrowWidths() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -35,6 +35,10 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private let titleLabel = UILabel()
     private let subtitleLabel = UILabel()
     private let navAvatar = AvatarView()
+    private var titleHeight: NSLayoutConstraint!
+    private var titleGlassHeight: NSLayoutConstraint!
+    private var controlsHeight: NSLayoutConstraint!
+    private var controlsGlassHeight: NSLayoutConstraint!
 
     private var importing = false {
         didSet {
@@ -120,6 +124,25 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        updateNavigationAppearance()
+
+        // Keyboard notifications are ignored off-screen; don't come back
+        // with the composer stuck in the raised position.
+        if !inputField.isFirstResponder { composerBottom?.constant = 0 }
+    }
+
+    private func updateNavigationAppearance() {
+        // Keep the native back item's surface on the same height scale as
+        // the title and trailing controls, including UIKit's compact bar.
+        let regular = navigationAppearance(compact: false)
+        let compact = navigationAppearance(compact: true)
+        navigationItem.standardAppearance = regular
+        navigationItem.compactAppearance = compact
+        navigationItem.scrollEdgeAppearance = regular
+        navigationItem.compactScrollEdgeAppearance = compact
+    }
+
+    private func navigationAppearance(compact: Bool) -> UINavigationBarAppearance {
         let appearance = UINavigationBarAppearance()
         appearance.configureWithDefaultBackground()
         appearance.backgroundEffect = UIBlurEffect(style: .systemThinMaterial)
@@ -128,18 +151,12 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         let back = UIImage(systemName: "chevron.left", withConfiguration:
             UIImage.SymbolConfiguration(pointSize: Theme.Icon.navigation, weight: .medium))
         appearance.setBackIndicatorImage(back, transitionMaskImage: back)
-        appearance.backButtonAppearance.normal.backgroundImage = GlassSurfaceView.navigationButtonImage(traits: traitCollection)
+        appearance.backButtonAppearance.normal.backgroundImage = GlassSurfaceView.navigationButtonImage(
+            traits: traitCollection, compact: compact)
         appearance.backButtonAppearance.highlighted.backgroundImage = appearance.backButtonAppearance.normal.backgroundImage
         // Scope the chat appearance to its item so pushing account info
         // and interactive back gestures keep each screen's own chrome.
-        navigationItem.standardAppearance = appearance
-        navigationItem.compactAppearance = appearance
-        navigationItem.scrollEdgeAppearance = appearance
-        navigationItem.compactScrollEdgeAppearance = appearance
-
-        // Keyboard notifications are ignored off-screen; don't come back
-        // with the composer stuck in the raised position.
-        if !inputField.isFirstResponder { composerBottom?.constant = 0 }
+        return appearance
     }
 
     override func viewDidLayoutSubviews() {
@@ -149,15 +166,21 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         backdrop.frame = view.bounds
         CATransaction.commit()
         if measuredInputWidth != inputField.bounds.width { updateInputHeight() }
-        if let titleView = navigationItem.titleView {
+        if let titleView = navigationItem.titleView as? NavigationTitleButton {
+            let compact = traitCollection.verticalSizeClass == .compact
             let available = view.safeAreaLayoutGuide.layoutFrame.width
                 - Theme.Layout.touchTarget * 3 - Theme.Space.extra
-            let preferred = traitCollection.verticalSizeClass == .compact
+            let preferred = compact
                 ? Theme.Layout.Navigation.compactTitleWidth : Theme.Layout.Navigation.titleWidth
             let width = max(Theme.Layout.Navigation.minimumTitleWidth, min(preferred, available))
-            if titleView.frame.width != width {
-                titleView.frame.size.width = width
-            }
+            titleView.preferredWidth = width
+            let height = compact ? Theme.Layout.Navigation.compactHeight : Theme.Layout.Navigation.height
+            let glassHeight = compact ? Theme.Layout.Navigation.compactGlassHeight : Theme.Layout.Navigation.glassHeight
+            titleView.preferredHeight = height
+            titleHeight.constant = height
+            titleGlassHeight.constant = glassHeight
+            controlsHeight.constant = height
+            controlsGlassHeight.constant = glassHeight
         }
     }
 
@@ -165,6 +188,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         super.traitCollectionDidChange(previous)
         updateBackdrop()
         subtitleLabel.isHidden = traitCollection.verticalSizeClass == .compact
+        if isViewLoaded { updateNavigationAppearance() }
     }
 
     private func updateBackdrop() {
@@ -197,22 +221,23 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         subtitleLabel.adjustsFontSizeToFitWidth = true
         subtitleLabel.minimumScaleFactor = 0.9
         subtitleLabel.lineBreakMode = .byTruncatingTail
-        let titleButton = PressButton(frame: .zero)
-        // Determinate size so the nav bar can lay out (and truncate)
-        // instead of squeezing the back button down to "Back".
-        titleButton.frame = CGRect(x: 0, y: 0, width: Theme.Layout.Navigation.titleWidth,
-                                   height: Theme.Layout.Navigation.height)
+        let titleButton = NavigationTitleButton(frame: .zero)
+        titleButton.frame = CGRect(origin: .zero, size: titleButton.intrinsicContentSize)
+        titleButton.setContentCompressionResistancePriority(.required, for: .vertical)
         let titleGlass = GlassSurfaceView()
         titleButton.addSubview(titleGlass)
         titleGlass.translatesAutoresizingMaskIntoConstraints = false
         titleButton.addSubview(titleStack)
         titleStack.translatesAutoresizingMaskIntoConstraints = false
         titleStack.isUserInteractionEnabled = false
+        titleHeight = titleButton.heightAnchor.constraint(equalToConstant: Theme.Layout.Navigation.height)
+        titleGlassHeight = titleGlass.heightAnchor.constraint(equalToConstant: Theme.Layout.Navigation.glassHeight)
         NSLayoutConstraint.activate([
+            titleHeight,
             titleGlass.leadingAnchor.constraint(equalTo: titleButton.leadingAnchor),
             titleGlass.trailingAnchor.constraint(equalTo: titleButton.trailingAnchor),
             titleGlass.centerYAnchor.constraint(equalTo: titleButton.centerYAnchor),
-            titleGlass.heightAnchor.constraint(equalToConstant: Theme.Layout.Navigation.glassHeight),
+            titleGlassHeight,
             titleStack.centerXAnchor.constraint(equalTo: titleButton.centerXAnchor),
             titleStack.centerYAnchor.constraint(equalTo: titleButton.centerYAnchor),
             titleStack.widthAnchor.constraint(equalTo: titleButton.widthAnchor,
@@ -253,13 +278,15 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             group.addSubview(child)
             child.translatesAutoresizingMaskIntoConstraints = false
         }
+        controlsHeight = group.heightAnchor.constraint(equalToConstant: Theme.Layout.Navigation.height)
+        controlsGlassHeight = glass.heightAnchor.constraint(equalToConstant: Theme.Layout.Navigation.glassHeight)
         NSLayoutConstraint.activate([
             group.widthAnchor.constraint(equalToConstant: Theme.Layout.touchTarget * 2),
-            group.heightAnchor.constraint(equalToConstant: Theme.Layout.Navigation.height),
+            controlsHeight,
             glass.leadingAnchor.constraint(equalTo: group.leadingAnchor),
             glass.trailingAnchor.constraint(equalTo: group.trailingAnchor),
             glass.centerYAnchor.constraint(equalTo: group.centerYAnchor),
-            glass.heightAnchor.constraint(equalToConstant: Theme.Layout.Navigation.glassHeight),
+            controlsGlassHeight,
             controls.leadingAnchor.constraint(equalTo: group.leadingAnchor),
             controls.trailingAnchor.constraint(equalTo: group.trailingAnchor),
             controls.topAnchor.constraint(equalTo: group.topAnchor),

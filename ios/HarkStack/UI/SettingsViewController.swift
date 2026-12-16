@@ -101,6 +101,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         config.textProperties.color = Theme.text
         config.secondaryTextProperties.color = Theme.text2
         config.imageProperties.tintColor = Theme.accent
+        config.imageProperties.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: Theme.Icon.row)
         config.imageProperties.reservedLayoutSize = CGSize(width: Theme.Icon.placeholder, height: Theme.Icon.placeholder)
         cell.contentConfiguration = config
         return cell

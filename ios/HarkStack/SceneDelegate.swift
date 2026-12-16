@@ -24,18 +24,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let chats = AccountListViewController(store: store)
         let chatsNav = UINavigationController(rootViewController: chats)
         chatsNav.navigationBar.prefersLargeTitles = false
+        let tabSymbol = UIImage.SymbolConfiguration(pointSize: Theme.Icon.tab, weight: .regular)
         chatsNav.tabBarItem = UITabBarItem(
             title: "对话",
-            image: UIImage(systemName: "bubble.left.and.bubble.right"),
-            selectedImage: UIImage(systemName: "bubble.left.and.bubble.right.fill"))
+            image: UIImage(systemName: "bubble.left.and.bubble.right", withConfiguration: tabSymbol),
+            selectedImage: UIImage(systemName: "bubble.left.and.bubble.right.fill", withConfiguration: tabSymbol))
 
         let settings = SettingsViewController(store: store)
         let settingsNav = UINavigationController(rootViewController: settings)
         settingsNav.navigationBar.prefersLargeTitles = false
         settingsNav.tabBarItem = UITabBarItem(
             title: "设置",
-            image: UIImage(systemName: "gearshape"),
-            selectedImage: UIImage(systemName: "gearshape.fill"))
+            image: UIImage(systemName: "gearshape", withConfiguration: tabSymbol),
+            selectedImage: UIImage(systemName: "gearshape.fill", withConfiguration: tabSymbol))
 
         let tabs = UITabBarController()
         tabs.viewControllers = [chatsNav, settingsNav]
@@ -69,9 +70,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         tab.shadowColor = Theme.sep
         for item in [tab.stackedLayoutAppearance, tab.inlineLayoutAppearance, tab.compactInlineLayoutAppearance] {
             item.normal.iconColor = Theme.text2
-            item.normal.titleTextAttributes = [.foregroundColor: Theme.text2]
+            item.normal.titleTextAttributes = [.foregroundColor: Theme.text2, .font: Theme.Font.timestamp]
             item.selected.iconColor = Theme.accent
-            item.selected.titleTextAttributes = [.foregroundColor: Theme.accent]
+            item.selected.titleTextAttributes = [.foregroundColor: Theme.accent, .font: Theme.Font.timestamp]
         }
         let tabBar = UITabBar.appearance()
         tabBar.standardAppearance = tab

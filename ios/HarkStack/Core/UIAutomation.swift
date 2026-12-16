@@ -45,7 +45,10 @@ enum UIAutomation {
                 quota.planLabel = "每日上限"
                 quota.planValue = "已使用 25%"
                 quota.planUsedPercent = 25
-                var account = Account(id: id, alias: String(format: "UI 会话 %02d", index + 1),
+                let title = index == 0 && ProcessInfo.processInfo.arguments.contains("--fixture-long-title")
+                    ? "A long account title that must truncate inside the glass"
+                    : String(format: "UI 会话 %02d", index + 1)
+                var account = Account(id: id, alias: title,
                                       email: "fixture\(index)@example.invalid", subject: "id:ui-fixture-\(index)",
                                       expired: false, quota: quota, messages: messages,
                                       threadUrl: "https://app.hark.com/chat/ui-fixture", approval: nil)

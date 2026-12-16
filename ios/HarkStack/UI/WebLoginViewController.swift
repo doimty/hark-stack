@@ -421,26 +421,26 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         :root { --bg:#000; --ink:#fff; --muted:#aeaeb6; --field:#1c1c1e; --hint:#93939b;
                 --accent:#52a8ff; --primary:#147deb; --pressed:#1266bf; --tint:rgba(82,168,255,.16); }
       }
-      body { margin:0; background:var(--bg); color:var(--ink); font:\(Theme.TypeSize.title)px/1.35 -apple-system,system-ui,sans-serif;
+      body { margin:0; background:var(--bg); color:var(--ink); font:\(Theme.TypeSize.title)px/\(Theme.Layout.Login.bodyLineHeight) -apple-system,system-ui,sans-serif;
              -webkit-text-size-adjust:100%; }
       .wrap { max-width:\(Theme.Layout.Login.maximumWidth)px; margin:0 auto;
               padding:clamp(\(Theme.Space.section)px,7vh,\(Theme.Layout.Login.maximumTopInset)px) \(Theme.Space.section)px \(Theme.Layout.Login.bottomInset)px; }
       header { text-align:center; margin-bottom:\(Theme.Space.extra)px; }
       .mark { display:block; color:var(--accent); background:var(--tint); margin:0 auto \(Theme.Space.page)px;
               width:\(Theme.Layout.Login.markSize)px; height:\(Theme.Layout.Login.markSize)px; padding:\(Theme.Space.page)px; border-radius:50%; }
-      h1 { margin:0 0 \(Theme.Space.small)px; font-size:\(Theme.TypeSize.heading)px; line-height:1.25; letter-spacing:-.5px; }
+      h1 { margin:0 0 \(Theme.Space.small)px; font-size:\(Theme.TypeSize.heading)px; line-height:\(Theme.Layout.Login.headingLineHeight); letter-spacing:\(Theme.Layout.Login.headingTracking)px; }
       .sub { margin:0; font-size:\(Theme.TypeSize.body)px; color:var(--muted); }
       label { display:block; font-size:\(Theme.TypeSize.detail)px; font-weight:500; margin:\(Theme.Space.page)px 0 \(Theme.Space.medium)px \(Theme.Space.xs)px; }
       input, #go { box-sizing:border-box; width:100%; min-height:\(Theme.Layout.actionHeight)px; padding:\(Theme.Space.regular)px \(Theme.Space.page)px; font:inherit;
                    border:none; border-radius:\(Theme.Radius.group)px; -webkit-appearance:none; }
       input { background:var(--field); color:var(--ink); caret-color:var(--accent); outline:none; }
       input::placeholder { color:var(--hint); opacity:1; }
-      input:focus { box-shadow:inset 0 0 0 1.5px var(--accent),0 0 0 3px var(--tint); }
+      input:focus { box-shadow:inset 0 0 0 \(Theme.Layout.Login.focusBorder)px var(--accent),0 0 0 \(Theme.Layout.Login.focusHalo)px var(--tint); }
       #go { margin-top:\(Theme.Space.section)px; font-weight:600; color:#fff; background:var(--primary);
             -webkit-tap-highlight-color:transparent; }
       #go:active { background:var(--pressed); }
       #go:disabled { opacity:.55; }
-      #msg { margin-top:\(Theme.Space.page)px; font-size:\(Theme.TypeSize.detail)px; line-height:1.45; color:#ff3b30; text-align:center;
+      #msg { margin-top:\(Theme.Space.page)px; font-size:\(Theme.TypeSize.detail)px; line-height:\(Theme.Layout.Login.noticeLineHeight); color:#ff3b30; text-align:center;
              overflow-wrap:anywhere; }
       #cap { display:flex; justify-content:center; margin-top:\(Theme.Space.page)px; }
       @media (max-height:\(Theme.Layout.Login.compactHeight)px) {

@@ -247,9 +247,24 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 第十一次预览容量取消：docs-only 提交 `feb75ea96b24d36fd8dc16822ac1fa319c59216d` 对应 [CI 49887790989](https://github.com/doimty/hark-stack/actions/runs/49887790989)，原观察进程在 19:58 UTC 记录三个 job 全部终态，20:00 UTC 重新读取同一 run 与单测 job 公开页面交叉确认：单测 `153740298184` cancelled、steps 为空，注释明确 hosted runner 多次分配失败、internal server error 及 macOS arm64 容量不足；UI `153751387577`、IPA `153751398636` skipped，artifacts 为空。本轮没有执行测试或构建，仅按既有授权追加终态记录重新触发完整预览；不改 runner/workflow，不因排队时长或观察进程结束重复触发。10 个 UI WIP 与持久恢复补丁逐字节相同（39,599 字节、SHA256 `d1ee1d9508e87e816fef9089ccbfe6b6fefd4faf855680689307993d91fa3410`），保留独立提交验收；两份 quick 文件未动。main 仍等待完整预览及可辨认截图的逐张视觉验收，未做 iOS 15.1.1 真机验证。
 
+## 2026-12-16 · UI 预览完整 CI 与导航标题 fitting size
+
+容量恢复提交 `1d24199cd547735ab7565179e057061c4c910325` 已核对预览远端为直接父 `feb75ea`、main 为 `4bb870d` 后，经 deploy key SSH 普通快进推 `feat/ui-scale-preview`，推后 SHA 一致。[CI 49891688663](https://github.com/doimty/hark-stack/actions/runs/49891688663) 在 20:43 UTC 前三个 job 全部成功：单测 `153754058542`、UI `153764193164`、IPA `153782516078`。观察进程中途退出 143 时重新读取同一 run 并继续观察，未提前重触发。
+
+- UI 日志为 3 tests / 0 failures；下载截图产物 `17046442449`，38,690,493 字节，SHA256 `06c4bf9adbf0d6d0cc9f0866c8481421d1c4b4825c1191cf88244813b5cdba36` 与 GitHub 一致。用本轮提交里的原始 gate 重新验证 30 指定页面、34 PNG，设备为 iPhone 16 Pro Max Simulator。原图索引及图集保存在仓库外 `/home/hatch/.cache/hark-ci-evidence/49891688663/`。
+- 设备产物 `17047925516` 已下载，766,878 字节，ZIP SHA256 `72dcaba49975e73b4b27aed72405462e72b736f621dc0018633817f23cf2b627` 一致；内含 `hark-ios15-unsigned.ipa`，独立读取 Info.plist 的 MinimumOSVersion=15.0、Mach-O arm64 / LC_BUILD_VERSION iOS minos=15.0.0，CI 的整个设备下限检查与上传均成功。未进行 iOS 15.1.1 真机验收。
+
+本轮只补 UI 尺寸闭环，不进入其它自进化项。连续几轮实际导出的 hierarchy 均显示原标题按钮被 UIKit 压到约 119.3×34pt；设置初始 frame 不足以保证导航栏实际 fitting size。新增 `NavigationTitleButton` 显式 intrinsic size / `sizeThatFits`，首选宽 184pt（紧凑 120、最小 96）、竖屏高 44/玻璃 40，受限空间为 32/28；尺寸变更时失效 intrinsic size。右侧搜索/头像组与原生返回背景同高，trait 变化时重新解析动态色；不依赖在布局回调中强写 titleView 宽度。
+
+真实导航控制器、UIWindow 和父容器的几何回归覆盖 320/390/844pt、regular→compact→regular、短/长标题、文字在按钮内、标题不与搜索相交及原生返回背景。Info.plist 仍仅竖屏，该 compact 回归不代表旋转/横屏验收。XCUITest 保留原 30 页，新增浅/深色长账号备注、184×44pt 标题断言、实际点击搜索/取消和头像/原生返回；每张截图同时附 hierarchy，下一轮 gate 为 32 页。遗漏的 tab 图形/文字、邮箱 CSS 和设置页 SF Symbol 均接入现有 Theme token；工作流仅对应截图数量改 step 标题，runner、超时、顺序未改。
+
+本地媒体库中已用 OCR 定位到三张 NAGRAM 参考页（聊天、列表、附件）和两张此次 Hark 反馈原图，尺寸及完整摘要写入 [UIKit scale](uikit-scale.md)，不把历史聊天内容写入仓库；修正了 TG 列表普通头像 60 与导航过渡 54、末行状态参数行号的来源说明。图片查看工具目前仍只呈现占位，没有完成可辨认图片的逐张目视核对；OCR、hierarchy、测试绿均不作为视觉验收。新 UI 继续只在预览分支，main 不放行。
+
+验证：`git diff --check`、Python/shell 语法通过；确认 32 图清单唯一且完整保留原 30 页，仅增长标题浅/深两页。Linux 无 Xcode，新增 Swift/UI 回归尚未执行；待本提交的完整预览 CI、截图原图和 IPA。11 个 UI 文件的提交前恢复补丁 `/home/hatch/.cache/hark-ui-preview-wip-title-reference-settings.patch`（41,999 字节，SHA256 `9a06089dd4f5cebadf8a71aab8e82377efa0eaa9e0aabd0705e03cff3054c656`），旧补丁和两份 quick 文件均保留。提交后仍须核对远端直接父，再经 deploy key SSH 非强制快进推预览；完整 CI 通过及实际逐张视觉合格后才快进 main，并等待 main 独立 CI。
+
 ## 待办顺序
 
-1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
+1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：原 30 图预览已由 `1d24199` / CI 49891688663 完整通过，继续独立验证导航标题 fitting size 的 32 张命名截图并逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
 2. UI 整改完整交付前，OAuth 429 溢出、Rust Cookie 边界、照片解码内存和其它稳定性自进化全部暂缓。
 3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
