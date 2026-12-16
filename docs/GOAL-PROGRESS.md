@@ -296,6 +296,8 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 21:57 UTC 终态复核：run completed/failure、attempt 1；UI job 在 21:56:46 UTC cancelled、`runner_id=0`、runner 名为空、steps 为空，公开 job 注释明确 hosted runner 多次分配失败/internal server error/macOS arm64 容量不足。IPA `153837673210` skipped；只有已核对的单测 artifact，没有新截图/IPA。单元测试实际成功和 UI 未执行分别记录，不把这轮称为完整预览通过。依既有授权仅提交本次进度文档，核对预览远端为直接父 `6104000` 后普通 SSH 快进推预览以恢复完整 CI；main 保持等待，runner/workflow 与生产代码不变。终态 run/jobs JSON 和原始公开页面已存到同一证据目录。
 
+恢复提交 `509b4ddd8690950c3515b7b2c77d43c858b0f514` 已核对预览直接父 `6104000` 后普通 SSH 快进推送，推后 SHA 一致。[CI 49915269202](https://github.com/doimty/hark-stack/actions/runs/49915269202) 的单测 `153839153607` 再次成功：下载产物 `17054305517`，230,263 字节、SHA256 `74a71b734fa382018375cd5c35381f3559e40e0aca8d9dfec01f8bea8be6d160` 一致，日志为 95 tests / 0 failures，导航几何回归全部保留并通过。22:20 UTC REST 和页面交叉确认 run completed/failure、attempt 1；UI `153842789055` 在 22:19:15 UTC cancelled、`runner_id=0`、steps 为空，注释明确 hosted runner 多次分配失败/internal server error/macOS arm64 容量不足；IPA `153853218766` skipped，无截图/IPA。仅追加本次终态记录恢复完整预览，不改代码或 workflow、不推 main。证据保存在仓库外 `/home/hatch/.cache/hark-ci-evidence/49915269202/`。额外记录待验收点：现有回归证明 transcript 与 composer 边界不相交，但尚未证明多行输入增长/附件条出现后末条消息完整可见；不能用该几何断言代替截图或真实布局滚动验证。图片工具占位问题与真机未验状态仍未解决。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：原 30 图预览已由 `1d24199` / CI 49891688663 完整通过；`6104000` / CI 49911212542 的 95 项单测已全部通过，UI runner 容量取消已取证，仅恢复完整预览 CI。下一轮独立验证 32 张命名截图与 IPA，并逐张目视，最后快进 main 等完整 CI。图片查看工具仍返回占位，实际目视未完成。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
