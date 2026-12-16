@@ -34,6 +34,10 @@ private struct AuthenticateWebSessionResult: Encodable {
   let callbackUrl: String
 }
 
+private struct HarkWebLoginResult: Encodable {
+  let cookies: String
+}
+
 @_cdecl("init_plugin_account_session")
 func initPlugin() -> Plugin {
   return AccountSessionPlugin()
@@ -222,6 +226,7 @@ public class AccountSessionPlugin: Plugin {
 
   private var activeAuthSession: ASWebAuthenticationSession?
   private var activeAuthAnchor: IosWebAuthPresentationAnchor?
+  private var activeWebLogin: HarkWebLoginController?
 
   @objc public func authenticateWebSession(_ invoke: Invoke) {
     do {
@@ -289,6 +294,46 @@ public class AccountSessionPlugin: Plugin {
     }
   }
 
+  /// Email login: Hark's email endpoints require a CAPTCHA token when hit
+  /// from non-browser clients, but the web login page passes invisibly.
+  /// Present hark.com/login in an isolated (non-persistent) WKWebView,
+  /// poll its cookie store for a session cookie, verify via get-session,
+  /// and hand the cookies to Rust for the same Keychain storage path as
+  /// Google/Apple login. Note: WKWebView follows the system network
+  /// configuration, not the in-app proxy setting.
+  @objc public func harkWebLogin(_ invoke: Invoke) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else {
+        invoke.reject("插件已释放")
+        return
+      }
+      guard self.activeWebLogin == nil else {
+        invoke.reject("登录窗口已打开")
+        return
+      }
+      guard let presenter = UIApplication.shared.connectedScenes
+        .compactMap({ $0 as? UIWindowScene })
+        .flatMap({ $0.windows })
+        .first(where: { $0.isKeyWindow })?.rootViewController else {
+        invoke.reject("无法打开登录窗口：找不到当前界面")
+        return
+      }
+      let controller = HarkWebLoginController { [weak self] result in
+        self?.activeWebLogin = nil
+        switch result {
+        case .success(let cookies):
+          invoke.resolve(HarkWebLoginResult(cookies: cookies))
+        case .failure(let failure):
+          invoke.reject(failure.message)
+        }
+      }
+      self.activeWebLogin = controller
+      let nav = UINavigationController(rootViewController: controller)
+      nav.modalPresentationStyle = .fullScreen
+      presenter.present(nav, animated: true)
+    }
+  }
+
 }
 
 private final class IosWebAuthPresentationAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
@@ -306,6 +351,147 @@ private final class IosWebAuthPresentationAnchor: NSObject, ASWebAuthenticationP
   }
 }
 
+
+
+private struct HarkWebLoginFailure: Error {
+  let message: String
+}
+
+/// Full-screen WKWebView login for hark.com. Polls the isolated cookie
+/// store for a Hark session cookie and confirms it with get-session before
+/// returning the serialized cookie packet (same JSON shape the Rust side
+/// stores in the Keychain for OAuth logins).
+private final class HarkWebLoginController: UIViewController, WKNavigationDelegate {
+  private let completion: (Result<String, HarkWebLoginFailure>) -> Void
+  private var webView: WKWebView!
+  private var pollTimer: Timer?
+  private var finished = false
+  private var checking = false
+  private let startedAt = Date()
+  private let timeout: TimeInterval = 600
+
+  init(completion: @escaping (Result<String, HarkWebLoginFailure>) -> Void) {
+    self.completion = completion
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    title = "登录 Hark"
+    navigationItem.leftBarButtonItem = UIBarButtonItem(
+      title: "取消", style: .plain, target: self, action: #selector(cancelTapped))
+    let config = WKWebViewConfiguration()
+    config.websiteDataStore = .nonPersistent()
+    webView = WKWebView(frame: view.bounds, configuration: config)
+    webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    webView.navigationDelegate = self
+    webView.allowsBackForwardNavigationGestures = true
+    view.addSubview(webView)
+    if let url = URL(string: "https://hark.com/login") {
+      webView.load(URLRequest(url: url))
+    }
+    pollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+      self?.poll()
+    }
+  }
+
+  @objc private func cancelTapped() {
+    finish(.failure(HarkWebLoginFailure(message: "已取消邮箱登录")))
+  }
+
+  private func finish(_ result: Result<String, HarkWebLoginFailure>) {
+    guard !finished else { return }
+    finished = true
+    pollTimer?.invalidate()
+    pollTimer = nil
+    dismiss(animated: true) { [completion] in
+      completion(result)
+    }
+  }
+
+  func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+    let nsError = error as NSError
+    // Ignore cancellations caused by redirects / policy changes.
+    if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled { return }
+    if nsError.domain == "WebKitErrorDomain" && nsError.code == 102 { return }
+    finish(.failure(HarkWebLoginFailure(message: "无法打开 Hark 登录页：\(error.localizedDescription)。当前网络可能无法直连，请检查网络、系统代理或 VPN 后重试")))
+  }
+
+  private func poll() {
+    guard !finished, !checking else { return }
+    if Date().timeIntervalSince(startedAt) > timeout {
+      finish(.failure(HarkWebLoginFailure(message: "邮箱登录超时，未检测到登录会话，请重试")))
+      return
+    }
+    checking = true
+    webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
+      guard let self = self, !self.finished else { return }
+      let harkCookies = cookies.filter { cookie in
+        let domain = cookie.domain.hasPrefix(".") ? String(cookie.domain.dropFirst()) : cookie.domain
+        return domain == "hark.com" || domain.hasSuffix(".hark.com")
+      }
+      let hasSession = harkCookies.contains {
+        $0.name.contains("session_token") && !$0.value.isEmpty
+      }
+      guard hasSession else {
+        self.checking = false
+        return
+      }
+      self.verifySession(cookies: harkCookies)
+    }
+  }
+
+  private func verifySession(cookies: [HTTPCookie]) {
+    let script = """
+      const r = await fetch('/api/auth/get-session', { credentials: 'include' });
+      return await r.text();
+      """
+    webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { [weak self] result in
+      guard let self = self, !self.finished else { return }
+      self.checking = false
+      switch result {
+      case .success(let value):
+        let text = (value as? String) ?? ""
+        guard text.contains("\"user\"") && !text.contains("\"user\":null") else { return }
+        if let packet = Self.serialize(cookies) {
+          self.finish(.success(packet))
+        } else {
+          self.finish(.failure(HarkWebLoginFailure(message: "已登录，但读取登录会话失败，请重试")))
+        }
+      case .failure:
+        // Session cookie exists but verification could not run yet
+        // (page still navigating); keep polling until timeout.
+        return
+      }
+    }
+  }
+
+  private static func serialize(_ cookies: [HTTPCookie]) -> String? {
+    let items: [[String: Any]] = cookies.compactMap { cookie in
+      guard ["/", "/api", "/api/"].contains(cookie.path) else { return nil }
+      var item: [String: Any] = [
+        "name": cookie.name,
+        "value": cookie.value,
+        "domain": cookie.domain,
+        "path": cookie.path,
+        "secure": cookie.isSecure,
+        "httpOnly": cookie.isHTTPOnly,
+      ]
+      if let expires = cookie.expiresDate {
+        item["expirationDate"] = expires.timeIntervalSince1970
+      }
+      return item
+    }
+    guard items.contains(where: { ($0["name"] as? String)?.contains("session_token") == true }),
+          let data = try? JSONSerialization.data(withJSONObject: items),
+          let text = String(data: data, encoding: .utf8) else {
+      return nil
+    }
+    return text
+  }
+}
 
 // Internal plugin methods only. The app's local IPC capability does not expose
 // the Keychain or a general HTTP / credential import/export operation.

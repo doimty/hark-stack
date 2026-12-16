@@ -1,0 +1,95 @@
+/* Base layout: fixed app shell sized by the visual viewport (--vvh from
+   ui/keyboard.ts; 100vh fallback because iOS 15.1 has no dvh/svh). */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body {
+  margin: 0; overflow: hidden;
+  background: var(--bg); color: var(--text);
+  font: 17px/1.35 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, textarea { font: inherit; color: inherit; border: 0; background: none; padding: 0; border-radius: 0; }
+button { cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+button:disabled { opacity: .4; cursor: default; }
+input, textarea { font-size: 17px; } /* >=16px so iOS does not auto-zoom on focus */
+.glyph {
+  width: 24px; height: 24px; flex-shrink: 0; vertical-align: middle;
+  stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; fill: none;
+}
+.mark { height: 26px; width: 29px; }
+@media (prefers-color-scheme: dark) { .mark { filter: invert(1); } }
+
+#app { position: fixed; left: 0; right: 0; top: 0; height: var(--vvh, 100vh); overflow: hidden; }
+.app { position: absolute; inset: 0; overflow: hidden; background: var(--bg); }
+
+/* Pages are stacked full-screen layers; navigation animates transforms. */
+.page {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  background: var(--bg); visibility: hidden;
+}
+.page-chat { background: var(--bg-chat); }
+.page-info { background: var(--bg-grouped); }
+.page-visible { visibility: visible; }
+.page-under { visibility: visible; transform: translateX(-25%); }
+.page-top { visibility: visible; box-shadow: -8px 0 16px var(--page-shadow); }
+.page-shade {
+  position: absolute; inset: 0; background: var(--page-shade);
+  opacity: 0; pointer-events: none; z-index: 5;
+  transition: opacity 300ms ease;
+}
+.page-under .page-shade { opacity: 1; }
+.page-dragging { will-change: transform; }
+.page-settle { transition: transform 300ms cubic-bezier(.2,.9,.3,1); will-change: transform; }
+.page-push { transition: transform 380ms cubic-bezier(.2,.9,.3,1); will-change: transform; }
+.page-pop { transition: transform 300ms cubic-bezier(.2,.9,.3,1); will-change: transform; }
+
+.scroll {
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.grow { flex: 1; min-width: 0; }
+.ellipsis { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.empty { margin: 18vh auto; text-align: center; color: var(--text-2); padding: 0 32px; }
+.empty .mark { height: 44px; width: 49px; opacity: .5; }
+
+/* Avatar circles; gradient chosen by .av0-.av6 from tokens. */
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  border-radius: 50%; color: var(--avatar-text); font-weight: 600;
+  -webkit-user-select: none; user-select: none;
+}
+.av0 { background: var(--av0); } .av1 { background: var(--av1); }
+.av2 { background: var(--av2); } .av3 { background: var(--av3); }
+.av4 { background: var(--av4); } .av5 { background: var(--av5); }
+.av6 { background: var(--av6); }
+.avatar-60 { width: 60px; height: 60px; font-size: 24px; }
+.avatar-37 { width: 37px; height: 37px; font-size: 15px; }
+.avatar-96 { width: 96px; height: 96px; font-size: 38px; }
+
+/* Toast / error notice: pill under the nav bar. */
+#notice {
+  position: absolute; left: 16px; right: 16px; z-index: 40; pointer-events: none;
+  top: calc(env(safe-area-inset-top) + 54px);
+  display: flex; justify-content: center;
+}
+#notice .toast {
+  pointer-events: auto; display: flex; align-items: center; gap: 8px;
+  max-width: 100%; padding: 9px 14px; border-radius: 18px;
+  background: var(--toast-bg); color: var(--toast-text);
+  font-size: 14px; line-height: 1.35; text-align: left;
+  box-shadow: 0 6px 20px var(--page-shadow);
+}
+#notice .toast-error { color: var(--toast-text); }
+#notice .toast .glyph { width: 16px; height: 16px; }
+#notice .toast-text { min-width: 0; word-break: break-word; overflow-wrap: break-word; }
+@supports (overflow-wrap: anywhere) {
+  #notice .toast-text { word-break: normal; overflow-wrap: anywhere; }
+}
+
+/* Spinner used in nav status and pull-to-refresh. */
+.spinner {
+  width: 14px; height: 14px; flex-shrink: 0; border-radius: 50%;
+  border: 2px solid var(--text-3); border-top-color: var(--text-2);
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }

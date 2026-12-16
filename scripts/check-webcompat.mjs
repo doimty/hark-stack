@@ -100,6 +100,8 @@ for (const f of readdirSync(assets).filter((n) => n.endsWith(".css"))) {
   }
   const bad = [];
   if (/color-mix\(/.test(rest)) bad.push("color-mix() outside @supports (Safari 16.2)");
+  if (/overflow-wrap:\s*anywhere/.test(rest)) bad.push("overflow-wrap:anywhere outside @supports (Safari 15.4)");
+  if (/:has\(/.test(rest)) bad.push(":has() is not supported on Safari 15");
   for (const m of rest.matchAll(/([^{}]*):focus-visible([^{}]*)\{/g)) {
     if ((m[1] + m[2]).includes(",")) bad.push(`:focus-visible inside a selector list drops the whole rule on Safari < 15.4: ${(m[1] + ":focus-visible" + m[2]).trim().slice(0, 120)}`);
   }

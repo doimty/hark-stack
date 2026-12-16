@@ -1,0 +1,91 @@
+/* Navigation bars (list / chat / info) and the search field. */
+.nav {
+  position: relative; z-index: 6; flex-shrink: 0;
+  padding-top: env(safe-area-inset-top);
+  background: var(--nav-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 .5px 0 var(--sep);
+}
+.nav-row {
+  height: 44px; display: flex; align-items: center; padding: 0 8px; gap: 4px;
+}
+.nav-side { width: 64px; display: flex; align-items: center; flex-shrink: 0; }
+.nav-side-right { justify-content: flex-end; gap: 2px; width: auto; min-width: 64px; }
+.nav-title {
+  flex: 1; min-width: 0; text-align: center;
+  font-size: 17px; line-height: 22px; font-weight: 600;
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.nav-status {
+  flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 7px;
+  font-size: 17px; line-height: 22px; font-weight: 600; color: var(--text);
+}
+.nav-btn {
+  min-width: 40px; height: 44px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--accent); font-size: 17px;
+}
+.nav-btn:active { opacity: .55; }
+.nav-btn .glyph { width: 26px; height: 26px; }
+.nav-back { justify-content: flex-start; padding-left: 2px; }
+.nav-back .glyph { width: 28px; height: 28px; stroke-width: 2.2; }
+.nav-logo { display: inline-flex; align-items: center; padding-left: 8px; }
+
+/* Chat header: back chevron, tappable title block, search, avatar right. */
+.chat-title {
+  flex: 1; min-width: 0; text-align: center; padding: 2px 4px;
+}
+.chat-title .name {
+  display: block; font-size: 16px; line-height: 20px; font-weight: 600;
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.chat-title .subtitle {
+  display: block; font-size: 13px; line-height: 16px; color: var(--text-2);
+  white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+.chat-title .subtitle-typing { color: var(--accent); }
+.chat-title .subtitle-danger { color: var(--danger); }
+.nav-avatar { padding: 0 4px 0 2px; height: 44px; display: inline-flex; align-items: center; }
+.nav-avatar:active { opacity: .6; }
+
+/* Search field under the list nav bar. */
+.search-wrap {
+  flex-shrink: 0; padding: 6px 16px 8px;
+  background: var(--nav-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 .5px 0 var(--sep);
+  display: flex; align-items: center; gap: 8px;
+}
+.search-field {
+  flex: 1; min-width: 0; height: 36px; border-radius: 10px;
+  background: var(--field); display: flex; align-items: center;
+  padding: 0 10px 0 8px; gap: 5px;
+}
+.search-field .glyph { width: 17px; height: 17px; color: var(--text-2); stroke-width: 2.2; }
+.search-field input {
+  flex: 1; min-width: 0; height: 100%; font-size: 17px; outline: none;
+  -webkit-appearance: none; appearance: none;
+}
+.search-field input::placeholder { color: var(--text-2); }
+.search-cancel { color: var(--search-cancel); font-size: 17px; padding: 4px 0 4px 4px; flex-shrink: 0; }
+.search-cancel:active { opacity: .55; }
+
+/* In-chat finder bar (replaces the composer while searching). */
+.finder-bar {
+  flex-shrink: 0; display: flex; align-items: center; gap: 4px;
+  padding: 6px 12px calc(6px + env(safe-area-inset-bottom));
+  background: var(--composer-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow: 0 -.5px 0 var(--sep);
+}
+body.kb .finder-bar { padding-bottom: 6px; }
+.finder-count { flex: 1; text-align: center; font-size: 15px; color: var(--text-2); }
+.finder-btn {
+  width: 44px; height: 40px; display: inline-flex; align-items: center; justify-content: center;
+  color: var(--accent);
+}
+.finder-btn:active { opacity: .55; }
+.finder-btn .glyph { width: 22px; height: 22px; }

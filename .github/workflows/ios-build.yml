@@ -2,14 +2,55 @@ name: Hark · iOS 15
 
 on:
   workflow_dispatch:
+  pull_request:
   push:
-    branches: ["main"]
+    branches: ["main", "feat/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  test:
+    name: UIKit unit tests
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Run unit tests (iOS simulator)
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          SIM=$(xcrun simctl list devices available | grep -E 'iPhone' | head -n1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "Simulator: $SIM"
+          # Simulator runtime (iOS 18) no longer ships libswiftWebKit.dylib,
+          # which the Swift overlay autolinks for deployment target 15.
+          # Run logic tests at 17.0; the device IPA build stays 15.0 and
+          # is gated by the minos checks in the ios job.
+          xcodebuild -project HarkStack.xcodeproj -scheme HarkStack \
+            -destination "platform=iOS Simulator,id=$SIM" \
+            CODE_SIGNING_ALLOWED=NO \
+            IPHONEOS_DEPLOYMENT_TARGET=17.0 \
+            test
+
   ios:
     name: iOS (Unsigned IPA, iOS 15+)
+    needs: test
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
-    timeout-minutes: 75
+    timeout-minutes: 45
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       IPHONEOS_DEPLOYMENT_TARGET: "15.0"
@@ -17,35 +58,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ./src-tauri -> target
-      - name: Ensure iOS CLI dependencies
-        run: |
-          for pkg in xcodegen libimobiledevice cocoapods; do
-            brew list "$pkg" >/dev/null 2>&1 || brew install "$pkg"
-          done
-      - run: npm ci
-      - run: npm test
+      - name: Install xcodegen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
       - name: Build unsigned iOS IPA
-        run: bash scripts/build-ios-ipa.sh
+        run: bash scripts/build-uikit-ipa.sh
       - name: Check deployment target (must be 15.0)
         shell: bash
         run: |
           set -euo pipefail
-          cd src-tauri/target/ios
-          rm -rf chk && mkdir chk && cd chk && unzip -q ../account-manager-ios-unsigned.ipa
+          cd ios/build
+          rm -rf chk && mkdir chk && cd chk && unzip -q ../hark-ios15-unsigned.ipa
           app=$(find Payload -maxdepth 1 -name '*.app' -type d | head -n1)
-          minos_plist=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")
+          minos_plist=$(plutil -extract MinimumOSVersion raw "$app/Info.plist")
+          echo "archs: $(lipo -archs "$app/HarkStack")"
+          lipo -archs "$app/HarkStack" | grep -q arm64 || { echo "::error::not arm64"; exit 1; }
+          echo "vtool:"; vtool -show-build "$app/HarkStack" | grep -E 'platform|minos' || true
+          vtool -show-build "$app/HarkStack" | grep -q 'minos 15.0' || { echo "::error::vtool minos != 15.0"; exit 1; }
           echo "Info.plist MinimumOSVersion=$minos_plist"
           [ "$minos_plist" = "15.0" ] || { echo "::error::MinimumOSVersion is $minos_plist"; exit 1; }
+          if /usr/libexec/PlistBuddy -c 'Print :UIFileSharingEnabled' "$app/Info.plist" >/dev/null 2>&1; then
+            echo "::error::UIFileSharingEnabled must not be set"; exit 1
+          fi
           fail=0
           while IFS= read -r -d '' f; do
             if file "$f" | grep -q 'Mach-O'; then
@@ -61,5 +94,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: hark-unsigned-ios15
-          path: src-tauri/target/ios/account-manager-ios-unsigned.ipa
+          path: ios/build/hark-ios15-unsigned.ipa
           if-no-files-found: error

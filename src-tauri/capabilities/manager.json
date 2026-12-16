@@ -12,6 +12,8 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-get-manager-state",
+    "allow-get-proxy-url",
+    "allow-set-proxy-url",
     "allow-login-hark",
     "allow-rename-account",
     "allow-remove-account",
@@ -20,6 +22,10 @@
     "allow-resolve-direct-approval",
     "allow-cancel-direct-message",
     "allow-clear-direct-chat",
-    "allow-open-external-url"
+    "allow-open-external-url",
+    "allow-abandon-direct-approval",
+    "allow-retry-direct-message",
+    "allow-discard-direct-message",
+    "allow-sync-direct-chat"
   ]
 }

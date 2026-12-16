@@ -1,5 +1,6 @@
 //! Hark iOS. All privileged work is in the app, never in a remote web page.
 mod protocol_client;
+mod session_cookies;
 mod protocol_hark;
 mod storage;
 mod jobs;
@@ -23,12 +24,18 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_manager_state,
+            commands::get_proxy_url,
+            commands::set_proxy_url,
             commands::login_hark,
             commands::rename_account,
             commands::remove_account,
             commands::trigger_quota_sync,
             commands::send_direct_message,
             commands::resolve_direct_approval,
+            commands::abandon_direct_approval,
+            commands::retry_direct_message,
+            commands::discard_direct_message,
+            commands::sync_direct_chat,
             commands::cancel_direct_message,
             commands::clear_direct_chat,
             commands::open_external_url,

@@ -1,6 +1,6 @@
 [package]
 name = "multi-agent-account-manager"
-version = "0.7.0"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
 
@@ -22,4 +22,4 @@ uuid = { version = "1", features = ["v4"] }
 sha2 = "0.10"
 base64 = "0.22"
 rand = "0.8"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy", "json", "query", "gzip", "deflate"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2", "system-proxy", "socks", "json", "query", "gzip", "deflate"] }

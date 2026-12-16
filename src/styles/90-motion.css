@@ -1,0 +1,25 @@
+/* Entrance motion and the reduced-motion fallback (150ms fades). */
+@keyframes bubble-in {
+  from { transform: scale(.9) translateY(8px); opacity: 0; }
+  to { transform: scale(1) translateY(0); opacity: 1; }
+}
+.bubble-new { animation: bubble-in 200ms cubic-bezier(.2,.9,.3,1); transform-origin: bottom left; }
+.msg-row.out .bubble-new { transform-origin: bottom right; }
+
+@keyframes toast-in {
+  from { transform: translateY(-8px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+#notice .toast { animation: toast-in 220ms cubic-bezier(.2,.9,.3,1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .page-push, .page-pop, .page-settle { transition: opacity 150ms ease; }
+  .row-settle, .ptr-settle { transition: none; }
+  #overlay .shade, #overlay .sheet-wrap { transition: opacity 150ms ease; }
+  #overlay .sheet-wrap { transform: none; opacity: 0; }
+  #overlay.open .sheet-wrap { opacity: 1; }
+  .bubble-new, #notice .toast, .msg-flash .bubble { animation: none; }
+  .typing i { animation-duration: 2.4s; }
+  .send-btn { transition: opacity 150ms ease; transform: none; }
+  .scroll-down { transition: opacity 150ms ease; transform: none; }
+}
