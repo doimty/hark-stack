@@ -149,6 +149,12 @@ Yahel 新优先级（本轮 CI 成功后立即开始）：新增 XCUITest target
 
 交付状态：待本轮提交、远端直接父提交核对和 deploy key SSH 非强制推 main；先修本轮 CI 的实际失败，整轮通过并确认截图 artifact 后才继续附件导入。CI/SHA/产物及必要修复在后续一轮补记。
 
+## 2026-12-16 · XCUITest 首轮 runner 排队取消后的恢复
+
+UI 提交 `2865c99fd8b4e42c76634feaa8e45789e7b4109d` 已从直接父提交 `3282d7c` 经 deploy key SSH 443 非强制快进推 main，恢复环境后再次核对远端 SHA 一致。[CI 49778438646](https://github.com/doimty/hark-stack/actions/runs/49778438646) 终态 `failure`；11:26 UTC 公开 jobs/artifacts/annotations 复核显示：UIKit job `153355053996` 于 10:46:12–11:01:13 UTC 排队后 `cancelled`，`runner_id=0`、runner 名为空、steps 为空；UI job `153364280322` 与 IPA job `153364281721` 均 `skipped`，产物数为 0。注释明确为 hosted runner 多次分配失败，并提示 macOS arm64 容量不足。没有编译、单元测试或 UI 点击执行，不能作为代码失败或通过的结论。
+
+依既有授权，本轮只追加进度记录重新触发完整 CI，不改 UI 实现或工作流。提交后先核对远端为直接父提交 `2865c99`，再用 deploy key SSH 普通快进推 main；须等待该新 SHA 的单元测试、Simulator UI 点击与 20 张截图检查、截图 artifact 上传、设备 IPA 全部成功，才继续附件批量导入原子性。实际执行失败则先读取日志/截图并修复；观察超时或 API 限流不触发新运行。模拟器与 CI 不替代 iOS 15.1.1 真机验收。
+
 ## 待办顺序
 
 1. 先取得本轮 XCUITest 提交的独立 CI 终态，单元测试、模拟器点击、截图检查及上传、设备构建全部成功且截图 artifact 存在才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
