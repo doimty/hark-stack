@@ -33,7 +33,12 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     private let navAvatar = AvatarView()
 
     private var importing = false {
-        didSet { attachButton.isEnabled = !importing; updateSendButton() }
+        didSet {
+            attachButton.isEnabled = !importing && !submitting
+            attachmentStrip.isUserInteractionEnabled = !importing && !submitting
+            refreshAttachmentStrip()
+            updateSendButton()
+        }
     }
     private var submitting = false
     private var pendingFiles: [UploadAttachment] = []
@@ -760,6 +765,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         sendWidth.constant = expired ? 100 : layout.actionWidth
         inputTrailing.constant = visible ? -(sendWidth.constant - 2) : -layout.verticalInset
         sendButton.isHidden = !visible
+        sendButton.isEnabled = !importing && !submitting
         guard visible else { return }
 
         var config = UIButton.Configuration.filled()
@@ -850,7 +856,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
                 submitting = false
                 inputField.isUserInteractionEnabled = true
                 attachButton.isEnabled = !importing
-                attachmentStrip.isUserInteractionEnabled = true
+                attachmentStrip.isUserInteractionEnabled = !importing
                 updateSendButton()
             }
             do {
@@ -892,6 +898,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func attachTapped() {
+        guard !importing, !submitting else { return }
         inputField.resignFirstResponder()
         let sheet = AttachmentPickerViewController.sheet { [weak self] choice in
             guard let self else { return }
@@ -916,12 +923,14 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func addFile(name: String, mime: String, data: Data) {
-        let total = pendingFiles.reduce(0) { $0 + $1.data.count } + data.count
-        if pendingFiles.count >= 3 || data.isEmpty || total > 20 * 1024 * 1024 {
-            Toast.show("最多 3 个非空附件，合计不超过 20 MB", isError: true, in: view)
+        let file = UploadAttachment(name: name, mimeType: mime, data: data)
+        do {
+            try AttachmentReader.validate(pendingFiles + [file])
+        } catch {
+            Toast.show(AttachmentReader.invalid.message, isError: true, in: view)
             return
         }
-        pendingFiles.append(UploadAttachment(name: name, mimeType: mime, data: data))
+        pendingFiles.append(file)
         refreshAttachmentStrip()
         updateSendButton()
     }
@@ -931,7 +940,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             attachmentStrip.removeArrangedSubview(sub)
             sub.removeFromSuperview()
         }
-        attachmentStrip.isHidden = pendingFiles.isEmpty
+        attachmentStrip.isHidden = pendingFiles.isEmpty && !importing
         for (index, file) in pendingFiles.enumerated() {
             let tile = UIButton(type: .system)
             var config = UIButton.Configuration.tinted()
@@ -950,12 +959,15 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             }
             tile.configuration = config
             tile.accessibilityLabel = "移除附件：\(file.name)"
+            tile.accessibilityIdentifier = "chat.attachment.remove.\(index)"
+            tile.isEnabled = !importing && !submitting
             tile.addAction(UIAction { [weak self] _ in self?.removeAttachment(at: index) }, for: .touchUpInside)
             attachmentStrip.addArrangedSubview(tile)
         }
-        if !pendingFiles.isEmpty {
+        if !pendingFiles.isEmpty || importing {
             let label = UILabel()
-            label.text = "附件 · \(pendingFiles.count) 个  "
+            label.accessibilityIdentifier = "chat.attachments.summary"
+            label.text = "附件 · \(pendingFiles.count) 个" + (importing ? " · 读取中…" : "") + "  "
                 + pendingFiles.map { "\($0.name)（\(Format.fileSize($0.data.count))）" }
                     .joined(separator: "、")
             label.font = Theme.Font.detail
@@ -966,7 +978,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func removeAttachment(at index: Int) {
-        guard pendingFiles.indices.contains(index) else { return }
+        guard !importing, !submitting, pendingFiles.indices.contains(index) else { return }
         pendingFiles.remove(at: index)
         refreshAttachmentStrip()
         updateSendButton()
@@ -985,6 +997,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func importPhoto(_ loadImage: @escaping () async -> UIImage?) {
+        guard !importing, !submitting else { return }
         importing = true
         Task {
             defer { importing = false }
@@ -1003,25 +1016,27 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     func documentPicker(_ controller: UIDocumentPickerViewController,
                         didPickDocumentsAt urls: [URL]) {
+        importDocuments(urls)
+    }
+
+    /// Keep the existing draft unchanged until the entire selection is ready.
+    /// The reader parameter also lets regressions hold a real import in flight.
+    @discardableResult
+    @MainActor
+    func importDocuments(_ urls: [URL],
+                         read: @escaping (URL, Int) throws -> Data = AttachmentReader.read) -> Task<Void, Never>? {
+        guard !urls.isEmpty, !importing, !submitting else { return nil }
+        let existing = pendingFiles
         importing = true
-        Task {
+        return Task { @MainActor in
             defer { importing = false }
-            for url in urls {
-                let remaining = 20 * 1024 * 1024 - pendingFiles.reduce(0) { $0 + $1.data.count }
-                guard pendingFiles.count < 3, remaining > 0 else {
-                    Toast.show("最多 3 个附件，合计不超过 20 MB", isError: true, in: view)
-                    break
-                }
-                do {
-                    let data = try await Task.detached(priority: .userInitiated) {
-                        try AttachmentReader.read(url, limit: remaining)
-                    }.value
-                    let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-                        ?? "application/octet-stream"
-                    addFile(name: url.lastPathComponent, mime: mime, data: data)
-                } catch {
-                    Toast.show((error as? HarkError)?.message ?? "无法读取附件", isError: true, in: view)
-                }
+            do {
+                let staged = try await Task.detached(priority: .userInitiated) {
+                    try AttachmentReader.readBatch(urls, existing: existing, read: read)
+                }.value
+                pendingFiles.append(contentsOf: staged)
+            } catch {
+                Toast.show((error as? HarkError)?.message ?? "无法读取附件", isError: true, in: view)
             }
         }
     }
@@ -1446,12 +1461,42 @@ struct ChatDraft {
 }
 
 enum AttachmentReader {
+    static let maximumCount = 3
+    static let maximumBytes = 20 * 1024 * 1024
+    static let invalid = HarkError("最多 3 个非空附件，合计不超过 20 MB")
+
+    static func validate(_ files: [UploadAttachment]) throws {
+        guard files.count <= maximumCount else { throw invalid }
+        var remaining = maximumBytes
+        for file in files {
+            guard !file.data.isEmpty, file.data.count <= remaining else { throw invalid }
+            remaining -= file.data.count
+        }
+    }
+
+    static func readBatch(_ urls: [URL], existing: [UploadAttachment],
+                          read: (URL, Int) throws -> Data = AttachmentReader.read) throws -> [UploadAttachment] {
+        try validate(existing)
+        guard urls.count <= maximumCount - existing.count else { throw invalid }
+        var remaining = maximumBytes - existing.reduce(0) { $0 + $1.data.count }
+        var staged: [UploadAttachment] = []
+        for url in urls {
+            guard remaining > 0 else { throw invalid }
+            let data = try read(url, remaining)
+            guard !data.isEmpty, data.count <= remaining else { throw invalid }
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                ?? "application/octet-stream"
+            staged.append(UploadAttachment(name: url.lastPathComponent, mimeType: mime, data: data))
+            remaining -= data.count
+        }
+        return staged
+    }
+
     static func read(_ url: URL, limit: Int) throws -> Data {
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
         let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-        let invalid = HarkError("请选择非空文件，附件合计不超过 20 MB")
-        guard info.isRegularFile == true, (info.fileSize ?? 0) <= limit else { throw invalid }
+        guard info.isRegularFile == true, limit > 0, (info.fileSize ?? 0) <= limit else { throw invalid }
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var data = Data()
