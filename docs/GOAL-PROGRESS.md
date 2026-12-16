@@ -215,6 +215,10 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 交付路径：Linux 无 Xcode/Simulator，先提交/普通 SSH 推独立 `feat/ui-scale-preview` 跑 Actions；main 保持 `4bb870d`。预览全部成功后下载 artifact、核摘要、逐张目视关键界面比例/遮挡/留白，必要时继续修预览；截图合格后才快进 main 并等待完整 main CI。当前仅本地草稿和静态检查，尚未执行新 UI 的模拟点击/目视验收，也未进行 iOS 15.1.1 真机验收。
 
+预览首轮补记：UI 草稿 `028fc82757e0597db997ea32342e0b5dc592980f` 已核对 main 为其直接父提交 `4bb870d`、新预览 ref 不存在后，经 deploy key SSH 普通推 `feat/ui-scale-preview`，推后 SHA 一致；未推 main。[CI 49832076665](https://github.com/doimty/hark-stack/actions/runs/49832076665) 单元测试（含 2 项 ChatScale 与新增尾随换行回归）成功；UI job 实际执行，3 tests / 2 failures，IPA skipped。已完整下载失败产物 `17019026648`，285,334,290 字节，SHA256 `032e18ecf025ac21fd87c4d874b9809ebcee6c424c62493ddec3381ea5b3748f` 与 GitHub 一致。Xcode/Simulator 启动准备约 12 分钟，实际三个 UI tests 约 209 秒，并非持续生成导致无限等待。
+
+失败证据明确：账号信息已成功 push，原生 back 在 hierarchy 中 label=`返回`，UIKit 未把前一页 UIBarButtonItem 的 identifier 传给原生返回按钮，导致测试找不到 `info.back`；改查该导航栏明确的原生无障碍标题，保留边缘返回。同步失败横幅已真实出现，hierarchy 高 44、table 紧接其下，日期在 table 内；测试却以无容差 `>=44` 比较得到 `43.999999999999986` 误失败，改为半点容差，不改变生产横幅大小/避让断言。生成中的流式文本、44×45 停止槽及真实停止点击通过并已有截图；Google/Apple/邮箱整组通过。浅/深色完整 30 页面和视觉验收仍待下一轮，不能称新 UI 通过。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。

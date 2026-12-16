@@ -132,7 +132,10 @@ final class HarkStackUITests: XCTestCase {
             tap(header)
             XCTAssertTrue(app.navigationBars["账号信息"].waitForExistence(timeout: 5))
             capture("account-info-\(style)")
-            tap(app.navigationBars.buttons["info.back"])
+            // UIKit does not copy the preceding UIBarButtonItem's identifier
+            // onto its native back control. Its explicit accessibility title
+            // is stable, while retaining the system edge-swipe navigation.
+            tap(app.navigationBars["账号信息"].buttons["返回"])
             XCTAssertTrue(header.waitForExistence(timeout: 5))
             tap(input)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -199,7 +202,7 @@ final class HarkStackUITests: XCTestCase {
             let close = app.buttons["notice.close"]
             XCTAssertTrue(close.waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts["notice.message"].label.contains("同步失败"))
-            XCTAssertGreaterThanOrEqual(notice.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(notice.frame.height, 43.5)
             XCTAssertLessThanOrEqual(notice.frame.height, 60)
             let table = app.tables["chat.messages"]
             XCTAssertLessThanOrEqual(notice.frame.maxY, table.frame.minY)

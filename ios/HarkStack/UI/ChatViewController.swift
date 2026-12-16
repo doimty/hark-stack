@@ -97,8 +97,6 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         view.layer.insertSublayer(backdrop, at: 0)
         updateBackdrop()
         navigationItem.backButtonTitle = "返回"
-        navigationItem.backBarButtonItem = UIBarButtonItem(title: "返回", style: .plain, target: nil, action: nil)
-        navigationItem.backBarButtonItem?.accessibilityIdentifier = "info.back"
         setupNav()
         setupTable()
         setupPinnedBar()
