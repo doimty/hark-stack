@@ -237,6 +237,8 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 本地 10 个未提交 UI/测试/规范文件与恢复补丁已逐项核对，没有丢失；继续独立保留，不混入本次 docs-only 提交。固定 Telegram 源码复核还发现文档引用需修正：末行状态参数实际在 `ChatMessageTextBubbleContentNode` L676–686，列表普通头像上限在 `ChatListItem` L2321 为 60，L3848 的 54 用于 inline navigation 过渡；Hark 列表 54 是紧凑适配。修正文档及 Theme 注释随下一轮标题补充一起验收。图片工具仍未呈现可辨认图像，尚不能确认逐张目视合格，不放行 main；尚未执行 iOS 15.1.1 真机验收。
 
+第七次预览容量取消：docs-only 恢复提交 `dbba214ca6882b6a9a7a8981a9829c441947f461` 已核对预览远端为直接父 `120a8df`、main 为 `4bb870d` 后，经 deploy key SSH 普通快进推预览，推后完整 SHA 一致。由提交 checks 页发现并核对 [CI 49867744513](https://github.com/doimty/hark-stack/actions/runs/49867744513)；18:23 UTC 已确认 run completed/failure、attempt 1，单测 `153669396879` 于 18:22:35 UTC cancelled、`runner_id=0`、steps 为空，注释为 hosted runner 多次分配失败/internal server error/macOS arm64 容量不足。UI `153680798372`、IPA `153680800000` skipped，产物为空。本轮未执行代码，仅记录终态再次恢复完整预览。UI 修改不混入重触发；main 继续等待截图视觉验收。最新本地 UI/源码引用校正补丁另存 `/home/hatch/.cache/hark-ui-preview-wip-title-source-audit.patch`（39,065 字节，SHA256 `84278ca690c5fd5acfc44f24b728cb844bcfd166b7d00672861205f72158dd50`），旧补丁和两份 quick 文件均保留。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
