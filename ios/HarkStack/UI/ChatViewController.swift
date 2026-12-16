@@ -728,6 +728,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard scrollView === tableView else { return }
         let distance = scrollView.contentSize.height
             - scrollView.contentOffset.y - scrollView.bounds.height + scrollView.adjustedContentInset.bottom
         nearBottom = distance < Theme.Layout.bottomProximity
@@ -875,7 +876,17 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     // MARK: composer
 
-    func textViewDidChange(_ textView: UITextView) { updateSendButton(); updateInputHeight() }
+    func textViewDidChange(_ textView: UITextView) {
+        // Capture the transcript position before the growing composer reduces
+        // its viewport. Layout can otherwise mark a previously pinned list as
+        // away from the bottom while leaving its last bubble behind the field.
+        let keepLatestVisible = nearBottom && finder.query == nil
+            && !tableView.isDragging && !tableView.isDecelerating
+        updateSendButton()
+        updateInputHeight()
+        view.layoutIfNeeded()
+        if keepLatestVisible { scrollToBottom(animated: false) }
+    }
 
     private func updateSendButton() {
         let expired = account?.expired == true
