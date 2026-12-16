@@ -223,6 +223,8 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 第二次预览容量取消：docs-only 恢复提交 `a668f6973936461439395f23493f00ef151a031f` 已核对直接父提交后普通快进推预览分支。公开 Actions 列表和 REST 最初延迟未出现运行，之后从该提交的 checks 页面找到并核对 [CI 49843741704](https://github.com/doimty/hark-stack/actions/runs/49843741704)，未因短暂查询不到而重复推送。16:31 UTC 后测试 job `153583979330` cancelled，steps 为空，注释仍为 hosted runner 分配失败/internal server error/macOS arm64 容量不足；UI `153595815982`、IPA `153595817161` skipped，artifacts 为空。仅追加这份终态记录再次触发，待完整 CI；本地标题 fitting-size 修复及其回归、遗漏的邮箱 CSS/tab token 引用、各页面截图配套 hierarchy 保留未提交，不混入容量重试。首轮生成中截图独立按像素量出蓝色圆盘 99×99px，即该 3× 模拟器的 33×33pt；此测量证明可见尺寸，不能替代目视验收。当前图片查看工具只呈现占位，尚无法形成可信逐张视觉结论，故新 UI 继续停留预览分支，不推 main。
 
+第三次预览容量取消：docs-only 提交 `7575f92dbb84054e45a09c0f234b204566f1d604` 已核对预览直接父提交为 `a668f69` 后普通 SSH 快进推送，main 仍 `4bb870d`。[CI 49847633321](https://github.com/doimty/hark-stack/actions/runs/49847633321) 于 16:49 UTC 后终态：测试 `153597857784` cancelled、无 steps，注释为 hosted runner 多次分配失败/internal server error/macOS arm64 容量不足，UI `153609655221`、IPA `153609655308` skipped，产物为空。期间本地观察进程退出 143，已复查远端仍排队后继续观察原 run，没有把观察进程退出当 CI 失败。依授权仅记录终态再触发预览；本地未提交 UI 补充修复已保存于工作区，另存无凭据恢复补丁 `/home/hatch/.cache/hark-ui-preview-wip.patch`（SHA256 `50ef02617e8bf812636715922b7d60af6d7ca8a689659d0cc4880119611c3938`），包含标题真实 fitting size、紧凑导航栏 32/28 高度、导航布局回归、遗漏 token 及逐截图 hierarchy。该补充尚未编译/截图验收，不混入 docs-only 恢复，主线继续等待预览证据。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
