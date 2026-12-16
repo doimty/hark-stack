@@ -38,7 +38,19 @@ enum Theme {
         static let bubblePadding = UIEdgeInsets(top: 6, left: 12, bottom: 7, right: 12)
         static let groupGap: CGFloat = 8
         static let messageGap: CGFloat = 2
-        static let composerRadius: CGFloat = 19
+
+        // Telegram-iOS 871072ba, ChatTextInputPanelNode (17pt font, compact width).
+        // Text is 31pt high with 1pt internal insets; the panel adds 6pt per side.
+        enum Composer {
+            static let fieldHeight: CGFloat = 33
+            static let verticalInset: CGFloat = 6
+            static let sideInset: CGFloat = 42
+            static let actionWidth: CGFloat = 44
+            static let attachmentWidth: CGFloat = 40
+            static let sendDiameter: CGFloat = 33
+            static let panelHeight = fieldHeight + verticalInset * 2
+            static let textInsets = UIEdgeInsets(top: 5.5, left: 13, bottom: 6.5, right: 13)
+        }
     }
 
     private static func dyn(_ light: UInt32, _ dark: UInt32) -> UIColor {

@@ -140,6 +140,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
         updateBackdrop()
+        inputField.layer.borderColor = Theme.sep.resolvedColor(with: traitCollection).cgColor
         subtitleLabel.isHidden = traitCollection.verticalSizeClass == .compact
     }
 
@@ -282,23 +283,29 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         composerBar.translatesAutoresizingMaskIntoConstraints = false
         composerBottom = composerBar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
 
-        let verticalPadding: CGFloat = 4
-        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterial))
-        Theme.round(glass, radius: Theme.Layout.composerRadius + verticalPadding)
-        glass.layer.borderWidth = Theme.Layout.pixel
-        glass.layer.borderColor = UIColor.white.withAlphaComponent(0.3).cgColor
+        let layout = Theme.Layout.Composer.self
+        let glass = UIVisualEffectView(effect: UIBlurEffect(style: .systemMaterial))
+        glass.contentView.backgroundColor = Theme.navBg
         composerBar.addSubview(glass)
         glass.translatesAutoresizingMaskIntoConstraints = false
+        let separator = UIView()
+        separator.backgroundColor = Theme.sep
+        composerBar.addSubview(separator)
+        separator.translatesAutoresizingMaskIntoConstraints = false
         let safe = composerBar.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
             composerBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             composerBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             composerBottom!,
             tableView.bottomAnchor.constraint(equalTo: composerBar.topAnchor),
-            glass.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: Theme.Layout.bubbleEdge),
-            glass.trailingAnchor.constraint(equalTo: safe.trailingAnchor, constant: -Theme.Layout.bubbleEdge),
+            glass.leadingAnchor.constraint(equalTo: composerBar.leadingAnchor),
+            glass.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor),
             glass.topAnchor.constraint(equalTo: composerBar.topAnchor),
-            glass.bottomAnchor.constraint(equalTo: safe.bottomAnchor, constant: -4),
+            glass.bottomAnchor.constraint(equalTo: composerBar.bottomAnchor),
+            separator.leadingAnchor.constraint(equalTo: composerBar.leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: composerBar.trailingAnchor),
+            separator.topAnchor.constraint(equalTo: composerBar.topAnchor),
+            separator.heightAnchor.constraint(equalToConstant: Theme.Layout.pixel),
         ])
 
         // Vertical stack: a hidden attachment strip collapses to zero
@@ -317,7 +324,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         composerStack.translatesAutoresizingMaskIntoConstraints = false
 
         attachButton.setImage(UIImage(systemName: "paperclip", withConfiguration:
-            UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)), for: .normal)
+            UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)), for: .normal)
         attachButton.tintColor = Theme.text2
         attachButton.accessibilityLabel = "添加附件"
         attachButton.addAction(UIAction { [weak self] _ in self?.attachTapped() }, for: .touchUpInside)
@@ -325,9 +332,12 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         inputField.font = Theme.Font.body
         inputField.textColor = Theme.text
         inputField.tintColor = Theme.accent
-        inputField.backgroundColor = .clear
+        inputField.backgroundColor = Theme.field
+        Theme.round(inputField, radius: layout.fieldHeight / 2)
+        inputField.layer.borderWidth = Theme.Layout.pixel
+        inputField.layer.borderColor = Theme.sep.resolvedColor(with: traitCollection).cgColor
         inputField.textContainer.lineFragmentPadding = 0
-        inputField.textContainerInset = UIEdgeInsets(top: 5, left: 12, bottom: 4, right: 11)
+        inputField.textContainerInset = layout.textInsets
         inputField.isScrollEnabled = false
         inputField.delegate = self
         inputField.accessibilityLabel = "输入消息"
@@ -348,22 +358,22 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             inputRow.addSubview(sub)
             sub.translatesAutoresizingMaskIntoConstraints = false
         }
-        inputHeight = inputField.heightAnchor.constraint(equalToConstant: 40)
-        inputLeading = inputField.leadingAnchor.constraint(equalTo: inputRow.leadingAnchor, constant: 46)
-        inputTrailing = inputField.trailingAnchor.constraint(equalTo: inputRow.trailingAnchor, constant: -8)
-        sendWidth = sendButton.widthAnchor.constraint(equalToConstant: 40)
+        inputHeight = inputField.heightAnchor.constraint(equalToConstant: layout.fieldHeight)
+        inputLeading = inputField.leadingAnchor.constraint(equalTo: inputRow.leadingAnchor, constant: layout.sideInset)
+        inputTrailing = inputField.trailingAnchor.constraint(equalTo: inputRow.trailingAnchor, constant: -layout.verticalInset)
+        sendWidth = sendButton.widthAnchor.constraint(equalToConstant: layout.actionWidth)
         NSLayoutConstraint.activate([
-            composerStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
-            composerStack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
-            composerStack.topAnchor.constraint(equalTo: content.topAnchor, constant: verticalPadding),
-            composerStack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -verticalPadding),
-            attachButton.leadingAnchor.constraint(equalTo: inputRow.leadingAnchor),
-            attachButton.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor, constant: 3),
-            attachButton.widthAnchor.constraint(equalToConstant: 40),
-            attachButton.heightAnchor.constraint(equalToConstant: 40),
+            composerStack.leadingAnchor.constraint(equalTo: safe.leadingAnchor),
+            composerStack.trailingAnchor.constraint(equalTo: safe.trailingAnchor),
+            composerStack.topAnchor.constraint(equalTo: content.topAnchor),
+            composerStack.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
+            attachButton.leadingAnchor.constraint(equalTo: inputRow.leadingAnchor, constant: 2),
+            attachButton.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor),
+            attachButton.widthAnchor.constraint(equalToConstant: layout.attachmentWidth),
+            attachButton.heightAnchor.constraint(equalToConstant: layout.panelHeight),
             inputLeading, inputTrailing,
-            inputField.topAnchor.constraint(equalTo: inputRow.topAnchor),
-            inputField.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor),
+            inputField.topAnchor.constraint(equalTo: inputRow.topAnchor, constant: layout.verticalInset),
+            inputField.bottomAnchor.constraint(equalTo: inputRow.bottomAnchor, constant: -layout.verticalInset),
             inputHeight,
             placeholder.leadingAnchor.constraint(equalTo: inputField.leadingAnchor, constant: inputField.textContainerInset.left),
             placeholder.topAnchor.constraint(equalTo: inputField.topAnchor, constant: inputField.textContainerInset.top),
@@ -372,14 +382,13 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             sendButton.trailingAnchor.constraint(equalTo: inputRow.trailingAnchor),
             sendButton.bottomAnchor.constraint(equalTo: attachButton.bottomAnchor),
             sendWidth,
-            sendButton.heightAnchor.constraint(equalToConstant: 40),
+            sendButton.heightAnchor.constraint(equalToConstant: layout.panelHeight),
         ])
         updateSendButton()
     }
 
     /// Grow with content up to 132pt, then scroll inside. A fixed height
-    /// constraint (vs >=40/<=132 + scrolling off) keeps the composer
-    /// height unambiguous at every line count.
+    /// constraint keeps the composer height unambiguous at every line count.
     private func updateInputHeight() {
         let width = inputField.bounds.width
         guard width > 0 else { return }
@@ -387,7 +396,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         let fit = ceil(inputField.sizeThatFits(
             CGSize(width: width, height: .greatestFiniteMagnitude)).height)
         inputField.isScrollEnabled = fit > 132
-        let target = min(max(fit, 40), 132)
+        let target = min(max(fit, Theme.Layout.Composer.fieldHeight), 132)
         if inputHeight.constant != target {
             inputHeight.constant = target
         }
@@ -503,7 +512,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         inputField.isEditable = !expired
         inputField.alpha = expired ? 0.5 : 1
         attachButton.isHidden = expired || legacy
-        inputLeading.constant = expired ? 8 : 46
+        inputLeading.constant = expired ? Theme.Layout.Composer.verticalInset : Theme.Layout.Composer.sideInset
         updateSendButton()
 
         updateEmptyView()
@@ -739,15 +748,19 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         placeholder.text = expired ? "登录已过期" : "Message"
         let visible = legacyAccount == nil && (expired || isBusy || (hasContent && !importing))
         let appearing = visible && sendButton.isHidden
-        sendWidth.constant = expired ? 100 : 40
-        inputTrailing.constant = visible ? -(sendWidth.constant + 2) : -8
+        let layout = Theme.Layout.Composer.self
+        sendWidth.constant = expired ? 100 : layout.actionWidth
+        inputTrailing.constant = visible ? -(sendWidth.constant - 2) : -layout.verticalInset
         sendButton.isHidden = !visible
         guard visible else { return }
 
         var config = UIButton.Configuration.filled()
         config.cornerStyle = .capsule
         config.contentInsets = .zero
-        config.background.backgroundInsets = NSDirectionalEdgeInsets(top: 3, leading: 3, bottom: 3, trailing: 3)
+        let horizontalInset = (layout.actionWidth - layout.sendDiameter) / 2
+        let verticalInset = (layout.panelHeight - layout.sendDiameter) / 2
+        config.background.backgroundInsets = NSDirectionalEdgeInsets(
+            top: verticalInset, leading: horizontalInset, bottom: verticalInset, trailing: horizontalInset)
         config.baseForegroundColor = .white
         config.baseBackgroundColor = isBusy && !expired ? Theme.danger : Theme.primaryFill
         if expired {
