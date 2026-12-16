@@ -229,6 +229,10 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 本地补充自查：标题 fitting-size 修复及回归保留；另补紧凑返回按钮背景 28pt（竖屏 40pt）、随颜色 trait 重新解析，并把回归的 trait override 从聊天子页移到整个导航控制器的父容器，覆盖 regular→compact→regular 和短/长标题。这样导航栏和内容使用相同 size class，避免仅子页 compact 的伪横屏条件。`git diff --check` 通过，Linux 没有 Xcode，尚未编译/运行。7 个 UI/规范文件另存 `/home/hatch/.cache/hark-ui-preview-wip-compact.patch`（30,009 字节，SHA256 `da1e19c5d1dcf05ccacfc05bcadb42949d885e3c5ca352a69579116822b30ef6`）；旧补丁保留。本地图片查看仍只返回占位，无法确认逐张视觉合格，主线继续等待预览证据与实际目视。
 
+第五次预览容量取消：docs-only 提交 `215a5b492142deddd5fbcf8c1d7db72b4dedf981` 已核对直接父 `95ce1df` 后普通快进推预览，main 仍 `4bb870d`。[CI 49857592691](https://github.com/doimty/hark-stack/actions/runs/49857592691) 单元测试 `153633395219` 于 17:23 UTC 成功，UI `153636337272` 等待 runner 后在 17:38 UTC 终态 cancelled、steps 为空，注释明确 hosted runner 分配失败/internal server error/macOS arm64 容量不足；IPA `153647737426` skipped，产物为空。没有执行 UI，不把单测成功算作完整预览通过；本提交仅恢复完整预览 CI。
+
+本地标题补充继续完善但尚未提交：导航几何回归现在明确取标题 stack 的主标题，检查短/长文本 frame 留在按钮内，避免误改 UIButton 内部 label；XCUITest 新增浅/深色真实账号长备注 fixture，验证标题 184×44pt、与搜索不相交且头像/搜索可点击并截图，保留原 30 图而将下一轮门槛扩为 32；工作流仅对应 step 名称更新，runner/超时/执行顺序不变。已确认 Info.plist 只支持竖屏，compact 几何回归不代表真实旋转/横屏验收，未扩大方向支持。最新 10 个 UI/规范/截图门槛文件恢复补丁 `/home/hatch/.cache/hark-ui-preview-wip-title.patch`（34,100 字节、SHA256 `c8bc319490a7a3dac0a9877977e15608ad9f266758fb961bf75306047e2fdde0`），前两版仍保留。`git diff --check` 与 gate Python 语法通过，Swift/XCUITest 尚待下一轮独立 CI；图片仍未能形成可信目视结论，不放行 main。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
