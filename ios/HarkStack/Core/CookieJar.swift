@@ -6,6 +6,8 @@ import Foundation
 /// Renewal merges raw Set-Cookie lines captured from app.hark.com responses;
 /// `authorizedHeader` re-filters at use time.
 enum CookieJar {
+    // Last second of the four-digit HTTP date range, also safe for NSDate.
+    private static let maximumExpiration: Int64 = 253_402_300_799
 
     struct Cookie: Codable, Equatable {
         var name: String
@@ -146,7 +148,11 @@ enum CookieJar {
         let delete: Bool
         if let maxAge {
             if maxAge <= 0 { expirationDate = nil; delete = true }
-            else { expirationDate = nowSecs + maxAge; delete = false }
+            else {
+                let (sum, overflow) = nowSecs.addingReportingOverflow(maxAge)
+                expirationDate = overflow ? maximumExpiration : min(sum, maximumExpiration)
+                delete = false
+            }
         } else if let expires, expires <= nowSecs {
             expirationDate = nil; delete = true
         } else {
@@ -229,6 +235,7 @@ enum CookieJar {
         var year = numbers[1]
         guard (1...31).contains(day) else { return nil }
         if year < 100 { year += year < 70 ? 2000 : 1900 }
+        guard (1601...9999).contains(year) else { return nil }
         return daysFromCivil(year, month, day) * 86400 + time.0 * 3600 + time.1 * 60 + time.2
     }
 
