@@ -155,6 +155,20 @@ UI 提交 `2865c99fd8b4e42c76634feaa8e45789e7b4109d` 已从直接父提交 `3282
 
 依既有授权，本轮只追加进度记录重新触发完整 CI，不改 UI 实现或工作流。提交后先核对远端为直接父提交 `2865c99`，再用 deploy key SSH 普通快进推 main；须等待该新 SHA 的单元测试、Simulator UI 点击与 20 张截图检查、截图 artifact 上传、设备 IPA 全部成功，才继续附件批量导入原子性。实际执行失败则先读取日志/截图并修复；观察超时或 API 限流不触发新运行。模拟器与 CI 不替代 iOS 15.1.1 真机验收。
 
+## 2026-12-16 · XCUITest 实际失败证据与启动/邮箱修复
+
+恢复提交 `374900ade8ed2f982e4cd06288fbf953838ef833` 已从直接父提交 `2865c99` 经 deploy key SSH 443 非强制快进推 main，12:10 UTC 再次核对对应 [CI 49786060288](https://github.com/doimty/hark-stack/actions/runs/49786060288) 为实际失败：UIKit 单元测试成功；UI job `153392814539` 已执行 XCUITest、返回 exit 65；IPA job `153400358699` 跳过。这轮不是 runner 排队取消，未用 docs-only 提交重试。
+
+失败证据 `hark-ui-simulator-evidence` / `16995094651` 上传成功，已下载 130,507,672 字节 ZIP，读取 `xcodebuild.log`、导出截图、attachment manifest 和 xcresult 内应用控制台/崩溃报告。两个测试各失败一次：账号夹具启动时 20 个账号共用 subject，第二次插入触发 `Cannot create UI fixture: 这个账号已经存在`；邮箱页轮询调用 `callAsyncJavaScript` 时出现空地址 `EXC_BAD_ACCESS`，输入前 App 已崩溃。Google/Apple 本地授权浏览器的链接点击与返回聊天均已实际通过并有截图；本轮没有完整 20 张通过清单或 IPA，不视为 UI 验收。
+
+- 测试账号改用独立 subject，保留真实账号库的身份去重保护、20 行滚动及点击验证。
+- 邮箱会话轮询改用原始 Objective-C `evaluateJavaScript` 入口和主 frame 的 `WKScriptMessageHandler` 回传异步结果，避开弱链接下缺失的 Swift Result overlay；仍执行原有 fetch、Cookie 捕获与身份校验，不绕过登录表单。完成时移除新增 handler，页面加载期间不发轮询。
+- 邮箱初始截图等待真实输入框出现后才保存，保留邮箱/密码键盘输入与提交断言；20 张截图及后续设备 IPA 的门槛不变。
+
+本地可执行校验为 `git diff --check` 与脚本语法/轮询 JS 的隔离验证；Linux 无 Xcode/Simulator，Swift 编译和真实模拟点击必须由本轮新 SHA 的 CI 验证。下载时 Python HTTPS 隧道连续超时，同一环境的 `curl` 成功取得公开 artifact；代理凭据始终只从环境读取，未写入仓库或输出。iOS 15.1.1 真机验收仍待 Yahel。
+
+交付状态：待提交，先核对远端为直接父提交 `374900a` 再经 deploy key SSH 普通快进推 main；等待单元测试、Simulator UI 点击、20 张命名截图检查/截图 artifact、设备 IPA 全部成功才继续附件批量导入原子性。若实际执行继续失败，按本轮相同方式读取原始日志与截图并修复。
+
 ## 待办顺序
 
 1. 先取得本轮 XCUITest 提交的独立 CI 终态，单元测试、模拟器点击、截图检查及上传、设备构建全部成功且截图 artifact 存在才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。

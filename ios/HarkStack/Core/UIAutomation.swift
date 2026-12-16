@@ -37,7 +37,7 @@ enum UIAutomation {
                 quota.planValue = "已使用 25%"
                 quota.planUsedPercent = 25
                 let account = Account(id: id, alias: String(format: "UI 会话 %02d", index + 1),
-                                      email: "fixture\(index)@example.invalid", subject: "id:ui-fixture",
+                                      email: "fixture\(index)@example.invalid", subject: "id:ui-fixture-\(index)",
                                       expired: false, quota: quota, messages: messages,
                                       threadUrl: "https://app.hark.com/chat/ui-fixture", approval: nil)
                 do {

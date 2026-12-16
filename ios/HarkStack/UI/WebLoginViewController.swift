@@ -117,6 +117,7 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
             source: errorReporter, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         config.userContentController.add(self, name: "harkJsError")
         config.userContentController.add(self, name: "harkLoginEvent")
+        config.userContentController.add(self, name: "harkSessionCheck")
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.accessibilityIdentifier = "login.webView"
@@ -230,6 +231,8 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
             .removeScriptMessageHandler(forName: "harkJsError")
         webView.configuration.userContentController
             .removeScriptMessageHandler(forName: "harkLoginEvent")
+        webView.configuration.userContentController
+            .removeScriptMessageHandler(forName: "harkSessionCheck")
         dismiss(animated: true) { [completion] in
             completion(result)
         }
@@ -238,6 +241,16 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
         switch message.name {
+        case "harkSessionCheck":
+            guard !finished, checking, message.frameInfo.isMainFrame,
+                  message.webView === webView,
+                  let body = message.body as? [String: Any],
+                  let signedIn = body["signedIn"] as? Bool else { return }
+            if signedIn {
+                captureCookies(retriesLeft: 15)
+            } else {
+                checking = false
+            }
         case "harkJsError":
             NSLog("[hark-web-login] JS error: %@", String(describing: message.body))
             if showingFullPage {
@@ -308,36 +321,35 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     // MARK: session detection + cookie capture
 
     private func poll() {
-        guard !finished, !checking else { return }
+        guard !finished, !checking, !webView.isLoading else { return }
         if Date().timeIntervalSince(startedAt) > timeout {
             finish(.failure(HarkError("登录超时，未检测到登录会话，请重试")))
             return
         }
         checking = true
         let script = """
-        const paths = ['/api/auth/get-session', 'https://app.hark.com/api/auth/get-session'];
-        for (const p of paths) {
-          try {
-            const r = await fetch(p, { credentials: 'include' });
-            const t = await r.text();
-            if (t && t.includes('"user"') && !t.includes('"user":null')) return t;
-          } catch (e) {}
-        }
-        return '';
+        void (async function () {
+          const paths = ['/api/auth/get-session', 'https://app.hark.com/api/auth/get-session'];
+          let signedIn = false;
+          for (const p of paths) {
+            try {
+              const r = await fetch(p, { credentials: 'include' });
+              const t = await r.text();
+              if (t && t.includes('"user"') && !t.includes('"user":null')) {
+                signedIn = true;
+                break;
+              }
+            } catch (e) {}
+          }
+          window.webkit.messageHandlers.harkSessionCheck.postMessage({signedIn: signedIn});
+        })();
         """
-        webView.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { [weak self] result in
-            guard let self, !self.finished else { return }
-            switch result {
-            case .success(let value):
-                let text = (value as? String) ?? ""
-                if text.contains("\"user\"") {
-                    self.captureCookies(retriesLeft: 15)
-                } else {
-                    self.checking = false
-                }
-            case .failure:
-                self.checking = false
-            }
+        // Use the original Objective-C WebKit API. The Result-based Swift
+        // callAsyncJavaScript overlay can be absent from simulator runtimes
+        // under the app's weak WebKit linkage (a null call site in UI CI).
+        // The existing WKScriptMessageHandler carries the asynchronous result.
+        webView.evaluateJavaScript(script) { [weak self] _, error in
+            if error != nil { self?.checking = false }
         }
     }
 

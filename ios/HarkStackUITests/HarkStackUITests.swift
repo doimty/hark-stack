@@ -77,8 +77,9 @@ final class HarkStackUITests: XCTestCase {
         tap(app.buttons["login.email"])
         let web = app.webViews["login.webView"]
         XCTAssertTrue(web.waitForExistence(timeout: 15))
-        capture("login-email-form")
         let email = web.textFields["邮箱"]
+        XCTAssertTrue(email.waitForExistence(timeout: 15))
+        capture("login-email-form")
         tap(email)
         email.typeText("ui@example.invalid")
         let password = web.secureTextFields["密码"]
