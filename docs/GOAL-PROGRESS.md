@@ -233,6 +233,10 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 本地标题补充继续完善但尚未提交：导航几何回归现在明确取标题 stack 的主标题，检查短/长文本 frame 留在按钮内，避免误改 UIButton 内部 label；XCUITest 新增浅/深色真实账号长备注 fixture，验证标题 184×44pt、与搜索不相交且头像/搜索可点击并截图，保留原 30 图而将下一轮门槛扩为 32；工作流仅对应 step 名称更新，runner/超时/执行顺序不变。已确认 Info.plist 只支持竖屏，compact 几何回归不代表真实旋转/横屏验收，未扩大方向支持。最新 10 个 UI/规范/截图门槛文件恢复补丁 `/home/hatch/.cache/hark-ui-preview-wip-title.patch`（34,100 字节、SHA256 `c8bc319490a7a3dac0a9877977e15608ad9f266758fb961bf75306047e2fdde0`），前两版仍保留。`git diff --check` 与 gate Python 语法通过，Swift/XCUITest 尚待下一轮独立 CI；图片仍未能形成可信目视结论，不放行 main。
 
+第六次预览容量取消：docs-only 提交 `120a8df3b71b36890128da8f60cc6e511b54f9aa` 已通过 SSH 再次核对为预览远端 HEAD，main 仍为 `4bb870d`。恢复目标后继续观察原 [CI 49862061501](https://github.com/doimty/hark-stack/actions/runs/49862061501)，没有因暂停/恢复或排队时长另开运行。18:06 UTC 经公开 REST 与 Actions 页面交叉核对：run 为 completed/failure、attempt 1；单元测试 `153649242892` success，UI `153656828154` 于 18:05:37 UTC cancelled，`runner_id=0`、runner 名为空、steps 为空；注释明确 hosted runner 多次分配失败、internal server error 及 macOS arm64 容量不足。IPA `153667924074` skipped，artifacts 为空。依授权仅追加本段记录恢复完整预览 CI，不修改 runner/workflow，也不把单测成功当作完整 UI 验收。
+
+本地 10 个未提交 UI/测试/规范文件与恢复补丁已逐项核对，没有丢失；继续独立保留，不混入本次 docs-only 提交。固定 Telegram 源码复核还发现文档引用需修正：末行状态参数实际在 `ChatMessageTextBubbleContentNode` L676–686，列表普通头像上限在 `ChatListItem` L2321 为 60，L3848 的 54 用于 inline navigation 过渡；Hark 列表 54 是紧凑适配。修正文档及 Theme 注释随下一轮标题补充一起验收。图片工具仍未呈现可辨认图像，尚不能确认逐张目视合格，不放行 main；尚未执行 iOS 15.1.1 真机验收。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
