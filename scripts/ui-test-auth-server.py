@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Loopback-only OAuth browser fixture. Never receives real credentials."""
 import html
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 
 class Handler(BaseHTTPRequestHandler):
+    # System browsers preconnect sockets before sending a request. One idle
+    # connection must not prevent another connection from loading the page.
+    timeout = 10
+
     def do_GET(self):
         request = urlsplit(self.path)
         provider = {"/oauth/google": "Google", "/oauth/apple": "Apple"}.get(request.path)
@@ -27,10 +31,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+        print(f"Served {request.path}", flush=True)
 
     def log_message(self, format, *args):
         pass
 
 
 if __name__ == "__main__":
-    HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

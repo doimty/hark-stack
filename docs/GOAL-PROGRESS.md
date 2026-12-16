@@ -169,6 +169,20 @@ UI 提交 `2865c99fd8b4e42c76634feaa8e45789e7b4109d` 已从直接父提交 `3282
 
 交付状态：待提交，先核对远端为直接父提交 `374900a` 再经 deploy key SSH 普通快进推 main；等待单元测试、Simulator UI 点击、20 张命名截图检查/截图 artifact、设备 IPA 全部成功才继续附件批量导入原子性。若实际执行继续失败，按本轮相同方式读取原始日志与截图并修复。
 
+## 2026-12-16 · 账号/聊天点击通过与授权夹具并发连接
+
+修复提交 `67d285c61e02fe77c32debe2afaf2ecca186cb82` 已从直接父提交 `374900a` 经 deploy key SSH 443 普通快进推 main，推送后 SHA 一致。[CI 49796479096](https://github.com/doimty/hark-stack/actions/runs/49796479096) 实际终态失败：UIKit 单元测试成功，UI job `153419984329` exit 65，IPA 跳过，失败证据上传成功。已下载 100,865,695 字节证据 ZIP，读取日志、截图 manifest、accessibility hierarchy 和应用控制台；`testAccountListChatKeyboardSendAndAttachments` 在浅/深色均通过，20 行账号滚动/点击、顶栏、气泡、聚焦键盘/输入/发送/清空和附件网格均实际执行，12 张对应截图齐全。没有凑齐完整登录/20 张清单，不视为整轮通过。
+
+本轮只修本地授权 fixture 服务的并发连接。失败点是 Google 系统浏览器打开 loopback 后显示空白，15 秒内未出现继续链接；浏览器 accessibility 树显示 localhost 页面/加载状态，App 没有崩溃，邮箱因该断言失败尚未执行。检查 Python `HTTPServer` 单连接实现后，本地用一个已连接但未发 HTTP 请求的 socket 模拟浏览器预连接，第二连接的正常页面请求稳定超时，复现该阻塞机制。
+
+- loopback 服务改用 `ThreadingHTTPServer`，每连接 10 秒超时，使空闲预连接不阻塞真正的授权页面请求。仍仅监听 `127.0.0.1:8765`。
+- 仅在成功提供页面后记录 URL path，日志不包含 query/nonce 或代理凭据，后续失败证据可区分服务是否实际收到浏览器请求。
+- 不修改 UI 断言、坐标或截图门槛；保留 Google/Apple 真 ASWebAuthenticationSession 页面的链接点击和邮箱表单输入/提交。
+
+本地验证：空闲预连接保持开启时，Google/Apple 的合法页面可并发取得并保留正确 callback/nonce；非法 nonce/provider 仍拒绝。Python 语法、`git diff --check` 通过。Linux 无 Xcode/Simulator，下一次独立 CI 仍须证明完整 UI 与设备 IPA；模拟器不代表 iOS 15.1.1 真机或真实 Hark 登录验收。
+
+交付状态：待提交，核对远端为直接父提交 `67d285c` 后 deploy key SSH 非强制快进推 main；完整 CI、20 张截图检查/产物、设备 IPA 全绿才进入附件批量导入原子性。若继续实际失败，先读取新证据修复。
+
 ## 待办顺序
 
 1. 先取得本轮 XCUITest 提交的独立 CI 终态，单元测试、模拟器点击、截图检查及上传、设备构建全部成功且截图 artifact 存在才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
