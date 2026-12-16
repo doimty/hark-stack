@@ -221,6 +221,8 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 预览容量取消补记：修复提交 `f896436340d8309a7834e931c01941e84d630780` 已核对预览远端为直接父提交 `028fc82` 后，经 deploy key SSH 普通快进推 `feat/ui-scale-preview`，main 保持 `4bb870d`。[CI 49839827692](https://github.com/doimty/hark-stack/actions/runs/49839827692) 于 16:14 UTC 后确认终态：测试 job `153570150820` 排队约 15 分钟后 cancelled，steps 为空；注释明确为 hosted runner 多次分配失败、internal server error 及 macOS arm64 容量不足。UI `153582198992`、IPA `153582201052` 均 skipped，artifacts 为空。本轮未执行新测试，不代表前轮修复通过或失败；没有因轮询超时、换机消息或排队时长另开运行。依既有授权仅提交本段记录重触发预览完整 CI，仍不推 main。首轮 hierarchy 还发现标题按钮被 UIKit 压到约 34pt 高，后续将独立修正其实际 fitting size 并验证；该未完成修复留在工作区，不混入本次 docs-only 重试。截图视觉验收与 iOS 15.1.1 真机验收均未完成。
 
+第二次预览容量取消：docs-only 恢复提交 `a668f6973936461439395f23493f00ef151a031f` 已核对直接父提交后普通快进推预览分支。公开 Actions 列表和 REST 最初延迟未出现运行，之后从该提交的 checks 页面找到并核对 [CI 49843741704](https://github.com/doimty/hark-stack/actions/runs/49843741704)，未因短暂查询不到而重复推送。16:31 UTC 后测试 job `153583979330` cancelled，steps 为空，注释仍为 hosted runner 分配失败/internal server error/macOS arm64 容量不足；UI `153595815982`、IPA `153595817161` skipped，artifacts 为空。仅追加这份终态记录再次触发，待完整 CI；本地标题 fitting-size 修复及其回归、遗漏的邮箱 CSS/tab token 引用、各页面截图配套 hierarchy 保留未提交，不混入容量重试。首轮生成中截图独立按像素量出蓝色圆盘 99×99px，即该 3× 模拟器的 33×33pt；此测量证明可见尺寸，不能替代目视验收。当前图片查看工具只呈现占位，尚无法形成可信逐张视觉结论，故新 UI 继续停留预览分支，不推 main。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
