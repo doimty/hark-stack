@@ -76,10 +76,25 @@
 
 交付状态：待提交、核对远端直接父提交后 SSH 非强制推 main；等待本轮 CI 全部成功后再开始气泡末行布局。
 
+## 2026-12-16 · 额度验收与 RTL 气泡布局
+
+上轮交付补记：`70e40f75be50350e784ab204875815d362f4a7ae` 已从远端直接父提交 `50baf49` 经 deploy key SSH 443 非强制快进推 main，推送后 SHA 一致。[CI 49753496780](https://github.com/doimty/hark-stack/actions/runs/49753496780) 的 UIKit 单元测试、设备 IPA、arm64 / iOS 15.0 下限检查及上传全部成功；产物 `hark-unsigned-ios15` / `16977819044` 与提交 SHA 一致。设备 job 等待 macOS runner 后成功，只有一次 run attempt；状态查询的临时 HTTP 错误未触发重跑。没有执行真实额度 API 或 iOS 15.1.1 真机。
+
+本轮只修 RTL 文本气泡的宽度与状态行，起点为已验收的 `70e40f7`。原实现使用末行 `maxX` 和整体 `usedRect.maxX`，会把右对齐 RTL 文字左侧空白计入宽度，也无法保证 RTL 出现在前一行、末行是 LTR 时遵循 Telegram 的单独状态行策略。
+
+- 参考 Telegram-iOS 固定提交 `871072ba95ce3186b27bd8a20158cbc783258cc8`：[ChatMessageTextBubbleContentNode.swift L675](https://github.com/TelegramMessenger/Telegram-iOS/blob/871072ba95ce3186b27bd8a20158cbc783258cc8/submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift#L675) 在末尾文本块含 RTL 时禁用同行状态；[ChatMessageDateAndStatusNode.swift L924](https://github.com/TelegramMessenger/Telegram-iOS/blob/871072ba95ce3186b27bd8a20158cbc783258cc8/submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift#L924) 按实际状态高度增加一行。
+- 方向判断参考同提交 [InteractiveTextComponent.swift L1507](https://github.com/TelegramMessenger/Telegram-iOS/blob/871072ba95ce3186b27bd8a20158cbc783258cc8/submodules/TelegramUI/Components/InteractiveTextComponent/Sources/InteractiveTextComponent.swift#L1507) 的 CoreText 首个 glyph run；L225 起将各行 RTL 汇总到文本块。Hark 纯文本作为同一块处理。
+- 继续使用正在显示的 UITextView TextKit 行片段；按真实行宽收缩短 RTL 气泡，再按最终容器重新核算末行及状态空间。含 RTL 行时单独留出状态高度；短 LTR 文字仍内联状态，不引入新尺寸参数。
+- 新增 4 项 `MessageCellLayoutTests`，直接创建真实 cell、执行 Auto Layout 与 TextKit，检查文字区域不与时间/勾重叠、文字高度不裁切、状态在气泡内；覆盖阿拉伯文/希伯来文收发、前行 RTL 后行英文、短英文、长文本/URL/emoji 的 320/430/844pt 宽度，以及同宽 pending→synced、高亮和旧记录状态。测试不访问真实账号或网络。
+
+验证：`git diff --check` 与 Telegram 固定源码比对已通过。本机无 Swift/Xcode；本轮独立 CI 才能证明新增 XCTest 和设备构建可用，几何测试也不替代 iOS 15.1.1 真机视觉验收。尾随换行的 TextKit extra line fragment、图片/文件组合的状态布局留待后续单项核验。
+
+交付状态：待本轮提交、核对远端为直接父提交后 deploy key SSH 非强制推 main；完整 CI 成功后再开始附件导入/稳定性下一项。
+
 ## 待办顺序
 
-1. 先取得本轮额度异常数值的独立 CI 终态，失败先读日志修复；成功才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行。
-2. 接着核对 Telegram 气泡末行布局，按自审查排序继续附件导入、额度及稳定性；均每轮一个小任务、一个提交、一次快进推 main，并等待 CI 成功。
+1. 先取得本轮 RTL 气泡布局的独立 CI 终态，失败先读日志修复；成功才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行。
+2. 接着继续附件导入、额度及稳定性；附件批量导入中途失败的部分结果、照片完整 UIImage 的内存占用、气泡尾随换行/图片文件状态仍待核验。均每轮一个小任务、一个提交、一次快进推 main，并等待 CI 成功。
 3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
 

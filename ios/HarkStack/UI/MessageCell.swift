@@ -1,4 +1,5 @@
 import UIKit
+import CoreText
 
 /// TG ChatMessageBubbleItemNode reference: a continuous silhouette, with a tail only at group end.
 final class BubbleView: UIView {
@@ -330,21 +331,44 @@ final class MessageCell: UITableViewCell {
 
         let container = textView.textContainer
         let manager = textView.layoutManager
-        func lastLineEnd() -> CGFloat {
+        let storage = textView.textStorage
+        func textMetrics() -> (width: CGFloat, trailingEnd: CGFloat, hasRTL: Bool) {
             let count = manager.numberOfGlyphs
-            guard count > 0 else { return 0 }
-            return manager.lineFragmentUsedRect(forGlyphAt: count - 1, effectiveRange: nil).maxX
+            var width: CGFloat = 0
+            var trailingEnd: CGFloat = 0
+            var hasRTL = false
+            manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: count)) {
+                _, usedRect, _, glyphRange, _ in
+                // maxX includes the unused leading space of right-aligned RTL
+                // lines. Only the actual line width should size the bubble.
+                width = max(width, usedRect.width)
+                trailingEnd = usedRect.maxX
+                if !hasRTL {
+                    let range = manager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+                    let line = CTLineCreateWithAttributedString(storage.attributedSubstring(from: range))
+                    let runs = CTLineGetGlyphRuns(line) as NSArray
+                    if let first = runs.firstObject {
+                        let run = first as! CTRun
+                        hasRTL = CTRunGetStatus(run).contains(.rightToLeft)
+                    }
+                }
+            }
+            return (width, trailingEnd, hasRTL)
         }
 
         let available = max(1, limit - padding)
         container.size = CGSize(width: available, height: .greatestFiniteMagnitude)
         manager.ensureLayout(for: container)
-        let used = manager.usedRect(for: container)
-        let desired = ceil(max(used.maxX, lastLineEnd() + reserve.width))
+        let initial = textMetrics()
+        // Telegram-iOS 871072ba, ChatMessageTextBubbleContentNode L675–681:
+        // an RTL text segment always reserves a separate date/status row.
+        let desired = ceil(max(initial.width, initial.hasRTL ? reserve.width : initial.trailingEnd + reserve.width))
         let bodyWidth = min(available, max(minimum - padding, desired))
         container.size = CGSize(width: bodyWidth, height: .greatestFiniteMagnitude)
         manager.ensureLayout(for: container)
-        let needsStatusRow = lastLineEnd() + reserve.width > bodyWidth
+        let finalMetrics = textMetrics()
+        let needsStatusRow = reserve.height > 0
+            && (finalMetrics.hasRTL || finalMetrics.trailingEnd + reserve.width > bodyWidth)
         bubbleWidth.constant = bodyWidth + padding
         textHeight.constant = ceil(manager.usedRect(for: container).height)
         textBottom.constant = -Theme.Layout.bubblePadding.bottom - (needsStatusRow ? reserve.height : 0)
