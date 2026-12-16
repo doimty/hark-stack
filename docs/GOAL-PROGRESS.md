@@ -113,10 +113,24 @@
 
 本轮重新通过公开 REST run/jobs 与 SSH 远端核对以上状态。当前 `gh` 未登录且没有可用 API token，deploy key 仅用于 Git；依 Yahel 授权，仅提交这份进度记录以重新触发 CI，不修改 Cookie 实现或工作流。推送前再次核对远端为直接父提交 `fc9824f`，使用普通快进推送；等待该文档提交的完整 CI 成功才开始 HarkAPI 生命周期，若实际执行后失败则先查日志修复。新提交的 SHA、CI 与产物结果在后续一轮补记。
 
+## 2026-12-16 · Cookie CI 恢复验收与 HarkAPI 生命周期
+
+恢复提交 `6a9209363ed2cfceab6d131c106ed595da2e4f96` 已从远端直接父提交 `fc9824f` 经 deploy key SSH 443 非强制快进推 main，推送后 SHA 一致。[CI 49769347611](https://github.com/doimty/hark-stack/actions/runs/49769347611) 于 10:04:24 UTC 前完成：UIKit 测试、设备 IPA、arm64 / iOS 15.0 下限检查、上传全部成功；产物 `hark-unsigned-ios15` / `16985426018` 的 SHA 与恢复提交一致。这次只运行一次 attempt，已实际执行测试及构建；上轮 Cookie 到期边界改动由本次 CI 验证。没有执行真实登录续期或 iOS 15.1.1 真机验收。
+
+本轮只修 HarkAPI 带 delegate 的 URLSession 生命周期。原实现每次刷新、发送或 OAuth 都新建 session，缺少显式失效路径；URLSession 会持续持有 delegate，长期使用可能积累会话资源。
+
+- 在 HarkAPI 析构时调用 `finishTasksAndInvalidate()`，允许已开始的任务结束并释放 session/delegate。一次业务操作内的连续请求、上传与轮询仍复用同一个 session。
+- 保留生产入口的系统/用户代理、超时、禁用共享 Cookie 及拒绝重定向策略。配置副本与 session 构造入口供本地传输回归使用，不读取真实账号、代理设置或钥匙串。
+- 新增 3 项 `HarkAPILifecycleTests`，使用真实 URLSession 加本地 URLProtocol，覆盖连续成功请求复用、传输错误及 HTTP 503 后恢复、进行中的 Swift Task 取消与 URLProtocol 停止后复用。每项最后释放 HarkAPI，并等待真实 session 与 delegate 的弱引用清空，验证资源释放；不以 mock 析构回调替代。
+
+验证：本地 `git diff --check` 和全部生产调用点静态复核；Linux 没有 Swift/Xcode，新增 XCTest 与设备构建以本轮独立 CI 为准。没有访问真实 Hark 服务，也没有执行 iOS 15.1.1 真机验证。
+
+交付状态：待本轮提交、远端直接父提交核对与 deploy key SSH 非强制推 main；完整 CI 成功后再开始附件导入。实际 SHA、CI 与产物结果在下一轮补记。
+
 ## 待办顺序
 
-1. 先取得上述恢复提交的独立 CI 终态，测试和设备构建全部成功才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码失败先读日志修复。
-2. 接着处理 HarkAPI 会话生命周期，再继续附件导入、额度及稳定性；Rust Cookie 对应边界、附件批量导入中途失败的部分结果、照片完整 UIImage 的内存占用、气泡尾随换行/图片文件状态仍待核验。均每轮一个小任务、一个提交、一次快进推 main，并等待 CI 成功。
+1. 先取得 HarkAPI 生命周期提交的独立 CI 终态，测试和设备构建全部成功才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码失败先读日志修复。
+2. 接着处理附件导入，再继续额度及稳定性；Rust Cookie 对应边界、附件批量导入中途失败的部分结果、照片完整 UIImage 的内存占用、气泡尾随换行/图片文件状态仍待核验。均每轮一个小任务、一个提交、一次快进推 main，并等待 CI 成功。
 3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
 

@@ -108,21 +108,35 @@ final class HarkAPI {
     private let delegate = NoRedirectDelegate()
     let timeout: TimeInterval
 
-    init(timeout: TimeInterval) {
-        self.timeout = timeout
+    convenience init(timeout: TimeInterval) {
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = timeout
-        config.timeoutIntervalForResource = timeout
-        config.httpShouldSetCookies = false
-        config.httpCookieStorage = nil
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
         // Default: system proxy/VPN applies automatically. Optional user
         // proxy (http/https/socks5) overrides when configured.
         if let proxy = AccountStore.shared.proxyUrl, !proxy.isEmpty,
            let dict = Self.proxyDictionary(proxy) {
             config.connectionProxyDictionary = dict
         }
-        session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        self.init(timeout: timeout, configuration: config)
+    }
+
+    init(timeout: TimeInterval, configuration: URLSessionConfiguration,
+         makeSession: (URLSessionConfiguration, URLSessionTaskDelegate) -> URLSession = {
+             URLSession(configuration: $0, delegate: $1, delegateQueue: nil)
+         }) {
+        self.timeout = timeout
+        let config = configuration.copy() as! URLSessionConfiguration
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        session = makeSession(config, delegate)
+    }
+
+    deinit {
+        // A session retains its delegate until invalidated. Keep it reusable
+        // for the whole API operation, then let any started tasks finish.
+        session.finishTasksAndInvalidate()
     }
 
     struct Response {
