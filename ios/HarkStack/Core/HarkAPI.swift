@@ -116,6 +116,12 @@ final class HarkAPI {
            let dict = Self.proxyDictionary(proxy) {
             config.connectionProxyDictionary = dict
         }
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled {
+            config.protocolClasses = [UIAutomationProtocol.self]
+            config.connectionProxyDictionary = nil
+        }
+        #endif
         self.init(timeout: timeout, configuration: config)
     }
 

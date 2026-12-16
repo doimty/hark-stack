@@ -238,6 +238,11 @@ final class MessageCell: UITableViewCell {
     func configure(message: ChatMessage, groupFirst: Bool, groupLast: Bool,
                    legacy: Bool, highlight: String?, cookieHeader: String?, rowWidth: CGFloat) {
         let outgoing = message.isUser
+        let identifier = message.serverId ?? message.clientId ?? String(message.createdAtMs)
+        accessibilityIdentifier = "message.\(identifier)"
+        textView.accessibilityIdentifier = "message.text.\(identifier)"
+        status.accessibilityIdentifier = "message.status.\(identifier)"
+        status.accessibilityValue = message.effectiveState?.rawValue
         bubble.isOutgoing = outgoing
         bubble.groupFirst = groupFirst
         bubble.groupLast = groupLast

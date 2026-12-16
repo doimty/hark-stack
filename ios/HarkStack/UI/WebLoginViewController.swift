@@ -61,6 +61,8 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
             title: "取消", style: .plain, target: self, action: #selector(cancelTapped))
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             title: "完整网页", style: .plain, target: self, action: #selector(fullPageTapped))
+        navigationItem.leftBarButtonItem?.accessibilityIdentifier = "login.cancel"
+        navigationItem.rightBarButtonItem?.accessibilityIdentifier = "login.fullPage"
         navigationItem.rightBarButtonItem?.setTitleTextAttributes([
             .font: Theme.Font.body, .foregroundColor: Theme.accent,
         ], for: .normal)
@@ -68,6 +70,12 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent() // isolate: default store may hold another account's session
         config.defaultWebpagePreferences.allowsContentJavaScript = true
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled {
+            config.userContentController.addUserScript(WKUserScript(
+                source: UIAutomation.loginScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+        #endif
 
         // Polyfill at document start. All frames (the file is small; the
         // fluxdo iframe-explosion came from a full core-js bundle), guarded
@@ -111,6 +119,7 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         config.userContentController.add(self, name: "harkLoginEvent")
 
         webView = WKWebView(frame: .zero, configuration: config)
+        webView.accessibilityIdentifier = "login.webView"
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.isOpaque = false
@@ -144,7 +153,15 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
                 equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
         ])
 
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled {
+            config.websiteDataStore.httpCookieStore.setCookie(UIAutomation.cookie) { [weak self] in
+                self?.loadLightweightPage()
+            }
+        } else { loadLightweightPage() }
+        #else
         loadLightweightPage()
+        #endif
         pollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             self?.poll()
         }
@@ -431,9 +448,9 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         <p class="sub">使用邮箱和密码登录</p>
       </header>
       <label for="email">邮箱</label>
-      <input id="email" type="email" autocomplete="username" autocapitalize="none" placeholder="name@example.com">
+      <input id="email" aria-label="邮箱" type="email" autocomplete="username" autocapitalize="none" placeholder="name@example.com">
       <label for="password">密码</label>
-      <input id="password" type="password" autocomplete="current-password" placeholder="输入密码">
+      <input id="password" aria-label="密码" type="password" autocomplete="current-password" placeholder="输入密码">
       <button id="go" type="button">登录</button>
       <div id="msg" role="status"></div>
       <div id="cap"></div>

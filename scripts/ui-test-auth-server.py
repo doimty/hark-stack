@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Loopback-only OAuth browser fixture. Never receives real credentials."""
+import html
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        request = urlsplit(self.path)
+        provider = {"/oauth/google": "Google", "/oauth/apple": "Apple"}.get(request.path)
+        nonce = parse_qs(request.query).get("nonce", [""])[0]
+        if provider is None or not nonce.startswith("pkce."):
+            self.send_error(404)
+            return
+        callback = "hark-desktop://sign-in?" + urlencode({"nonce": nonce, "code": "ui-fixture-code"})
+        body = f"""<!doctype html><html lang="en"><head>
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>{provider} UI fixture</title>
+        <style>body{{font:20px -apple-system;padding:32px}}a{{display:block;padding:20px}}</style>
+        </head><body><h1>{provider} UI fixture</h1>
+        <p>Local simulator authorization. No real account.</p>
+        <a id="ui.oauth.continue" aria-label="Continue {provider}" href="{html.escape(callback, quote=True)}">Continue {provider}</a>
+        </body></html>""".encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format, *args):
+        pass
+
+
+if __name__ == "__main__":
+    HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

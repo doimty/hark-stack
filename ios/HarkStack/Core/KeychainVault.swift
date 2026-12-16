@@ -41,6 +41,9 @@ enum KeychainVault {
     }
 
     static func store(id: String, packet: String) throws {
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled { UIAutomation.savePacket(id: id, packet: packet); return }
+        #endif
         if useFileFallback { try fileStore(id: id, packet: packet); return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -67,6 +70,9 @@ enum KeychainVault {
     }
 
     static func load(id: String) throws -> String? {
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled { return UIAutomation.loadPacket(id: id) }
+        #endif
         if useFileFallback { return fileLoad(id: id) }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -89,6 +95,9 @@ enum KeychainVault {
     }
 
     static func remove(id: String) throws {
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled { UIAutomation.savePacket(id: id, packet: nil); return }
+        #endif
         if useFileFallback { fileRemove(id: id); return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

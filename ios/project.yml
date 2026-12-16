@@ -59,6 +59,20 @@ targets:
         GENERATE_INFOPLIST_FILE: "YES"
         CODE_SIGNING_ALLOWED: "NO"
         CODE_SIGNING_REQUIRED: "NO"
+  HarkStackUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: HarkStackUITests
+    dependencies:
+      - target: HarkStack
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.doimty.harkstack.uitests
+        GENERATE_INFOPLIST_FILE: "YES"
+        TEST_TARGET_NAME: HarkStack
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
 schemes:
   HarkStack:
     build:
@@ -68,3 +82,11 @@ schemes:
     test:
       targets:
         - HarkStackTests
+  HarkStackUI:
+    build:
+      targets:
+        HarkStack: all
+        HarkStackUITests: [test]
+    test:
+      targets:
+        - HarkStackUITests

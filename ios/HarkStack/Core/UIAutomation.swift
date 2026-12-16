@@ -1,0 +1,152 @@
+#if DEBUG && targetEnvironment(simulator)
+import Foundation
+
+/// Deterministic service boundaries for XCUITest, never compiled into a device
+/// build. The actual controllers, WebKit form, browser and chat service run.
+enum UIAutomation {
+    static let enabled = ProcessInfo.processInfo.arguments.contains("--uitesting")
+    private static let lock = NSLock()
+    private static var packets: [String: String] = [:]
+    private static var sent: [[String: Any]] = []
+    static let cookie = HTTPCookie(properties: [
+        .name: "session_token", .value: "ui-test-only", .domain: "app.hark.com",
+        .path: "/", .secure: "TRUE", .expires: Date().addingTimeInterval(3600),
+    ])!
+    static let rawCookies = """
+    [{"name":"session_token","value":"ui-test-only","domain":"app.hark.com","path":"/","secure":true,"httpOnly":true}]
+    """
+    static let initialMessages: [ChatMessage] = [
+        ChatMessage(role: "user", content: "Hello Hark", createdAtMs: 1_797_412_000_000,
+                    media: [], clientId: "fixture-user", state: .synced, serverId: "fixture-user", retryText: "Hello Hark"),
+        ChatMessage(role: "assistant", content: "欢迎使用 Hark Stack。\n消息、附件与账号各自保存。",
+                    createdAtMs: 1_797_412_001_000, media: [], clientId: nil, state: .synced,
+                    serverId: "fixture-assistant", retryText: nil),
+    ]
+
+    static func makeStore() -> AccountStore {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HarkUITests-" + UUID().uuidString, isDirectory: true)
+        let store = AccountStore(directory: directory)
+        if ProcessInfo.processInfo.arguments.contains("--fixture-accounts") {
+            for index in 0..<20 {
+                let id = String(format: "00000000-0000-4000-8000-%012d", index)
+                var messages = initialMessages
+                for i in messages.indices { messages[i].createdAtMs -= UInt64(index * 60_000) }
+                var quota = QuotaDetail()
+                quota.planLabel = "每日上限"
+                quota.planValue = "已使用 25%"
+                quota.planUsedPercent = 25
+                let account = Account(id: id, alias: String(format: "UI 会话 %02d", index + 1),
+                                      email: "fixture\(index)@example.invalid", subject: "id:ui-fixture",
+                                      expired: false, quota: quota, messages: messages,
+                                      threadUrl: "https://app.hark.com/chat/ui-fixture", approval: nil)
+                do {
+                    try store.insert(account)
+                    savePacket(id: id, packet: AuthService.packetJSON(subject: account.subject, data: rawCookies))
+                } catch { preconditionFailure("Cannot create UI fixture: \(error)") }
+            }
+        }
+        return store
+    }
+
+    static func savePacket(id: String, packet: String?) {
+        lock.lock(); defer { lock.unlock() }
+        packets[id] = packet
+    }
+
+    static func loadPacket(id: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return packets[id]
+    }
+
+    static func browserURL(provider: String, nonce: String) -> URL {
+        var components = URLComponents(string: "http://127.0.0.1:8765/oauth/\(provider)")!
+        components.queryItems = [URLQueryItem(name: "nonce", value: nonce)]
+        return components.url!
+    }
+
+    /// Keep the production form and its submit handler. Replace only fetch;
+    /// neither credentials nor CAPTCHA requests leave the simulator.
+    static let loginScript = """
+    (function () {
+      var signedIn = false;
+      window.fetch = function (input) {
+        var path = new URL(String(input), 'https://app.hark.com').pathname;
+        var body = null;
+        if (path === '/api/auth/sign-in/email') { signedIn = true; body = {ok:true}; }
+        else if (path === '/api/auth/get-session') { body = signedIn ? {user:{id:'ui-fixture'}} : null; }
+        else if (path === '/login') { body = ''; }
+        else { return Promise.reject(new Error('Unexpected UI fixture request: ' + path)); }
+        return Promise.resolve({status:200, text:function () {
+          return Promise.resolve(typeof body === 'string' ? body : JSON.stringify(body));
+        }});
+      };
+    })();
+    """
+
+    static func response(for request: URLRequest) throws -> Data {
+        lock.lock(); defer { lock.unlock() }
+        let value: Any
+        switch request.url?.path {
+        case "/api/auth/sign-in/social":
+            value = ["url": "https://identity.example.invalid/authorize"]
+        case "/api/auth/desktop-sign-in/redeem":
+            value = ["cookies": try JSONSerialization.jsonObject(with: Data(rawCookies.utf8))]
+        case "/api/auth/get-session":
+            value = ["user": ["id": "ui-fixture", "email": "ui@example.invalid", "name": "UI 测试账号"]]
+        case "/api/billing/summary":
+            value = ["meters": ["dailyLimit": 100, "dailyUsed": 25]]
+        case "/api/conversations/main":
+            value = ["conversationId": "ui-fixture"]
+        case "/api/messages/send":
+            var body = request.httpBody
+            if body == nil, let stream = request.httpBodyStream {
+                stream.open(); defer { stream.close() }
+                var bytes = Data(), buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let count = stream.read(&buffer, maxLength: buffer.count)
+                    guard count > 0 else { break }
+                    bytes.append(contentsOf: buffer.prefix(count))
+                }
+                body = bytes
+            }
+            let json = try JSONSerialization.jsonObject(with: body ?? Data()) as? [String: Any]
+            guard let text = json?["message"] as? String,
+                  let id = json?["responseMessageId"] as? String else { throw URLError(.badServerResponse) }
+            sent.append(["id": "user-" + id, "role": "user", "content": text])
+            sent.append(["id": id, "role": "assistant", "content": "UI reply: " + text,
+                         "isStreaming": false, "jobStatus": "completed"])
+            value = ["ok": true]
+        case "/api/sync/poll":
+            let initial = initialMessages.map {
+                ["id": $0.serverId!, "role": $0.role, "content": $0.content,
+                 "isStreaming": false, "jobStatus": "completed"] as [String: Any]
+            }
+            value = ["frames": [["type": "snapshot", "data": ["messages": initial + sent]]]]
+        default:
+            throw URLError(.unsupportedURL)
+        }
+        return try JSONSerialization.data(withJSONObject: value)
+    }
+}
+
+final class UIAutomationProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        do {
+            let data = try UIAutomation.response(for: request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Content-Type": "application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+#endif

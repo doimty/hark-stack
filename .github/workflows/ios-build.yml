@@ -45,9 +45,36 @@ jobs:
             IPHONEOS_DEPLOYMENT_TARGET=17.0 \
             test
 
+  ui:
+    name: Simulator UI taps and screenshots
+    needs: test
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install xcodegen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - name: Generate project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Tap login, accounts, chat and attachments (XCUITest)
+        run: bash scripts/run-ios-ui-tests.sh
+      - name: Upload UI screenshots and test results (also on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hark-ui-simulator-evidence
+          path: ios/build/ui-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
   ios:
     name: iOS (Unsigned IPA, iOS 15+)
-    needs: test
+    needs: [test, ui]
     if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 45

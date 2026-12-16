@@ -11,6 +11,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         // the default data store crashes in InitializeWebKit2, iOS 15.1).
         CookieSync.warmUp()
         let window = UIWindow(windowScene: windowScene)
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled {
+            window.overrideUserInterfaceStyle = ProcessInfo.processInfo.environment["UI_TEST_STYLE"] == "dark" ? .dark : .light
+        }
+        #endif
         window.tintColor = Theme.accent
         let store = AccountStore.shared
 

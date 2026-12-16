@@ -187,16 +187,19 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             titleStack.widthAnchor.constraint(equalTo: titleButton.widthAnchor),
         ])
         titleButton.accessibilityLabel = "账号信息"
+        titleButton.accessibilityIdentifier = "chat.header"
         titleButton.addAction(UIAction { [weak self] _ in self?.openInfo() }, for: .touchUpInside)
         navigationItem.titleView = titleButton
 
         let search = UIBarButtonItem(barButtonSystemItem: .search, target: self,
                                      action: #selector(finderTapped))
         search.accessibilityLabel = "搜索对话"
+        search.accessibilityIdentifier = "chat.search"
 
         // Telegram's compact avatar sits inside a full 44pt hit target.
         let avatarButton = PressButton(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
         avatarButton.accessibilityLabel = "账号信息"
+        avatarButton.accessibilityIdentifier = "chat.avatar"
         avatarButton.addAction(UIAction { [weak self] _ in self?.openInfo() }, for: .touchUpInside)
         avatarButton.addSubview(navAvatar)
         navAvatar.isUserInteractionEnabled = false
@@ -214,6 +217,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func setupTable() {
+        tableView.accessibilityIdentifier = "chat.messages"
         tableView.dataSource = self
         tableView.delegate = self
         tableView.backgroundColor = .clear
@@ -279,6 +283,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func setupComposer() {
+        composerBar.accessibilityIdentifier = "chat.composer"
         view.addSubview(composerBar)
         composerBar.translatesAutoresizingMaskIntoConstraints = false
         composerBottom = composerBar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
@@ -327,6 +332,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             UIImage.SymbolConfiguration(pointSize: 22, weight: .regular)), for: .normal)
         attachButton.tintColor = Theme.text2
         attachButton.accessibilityLabel = "添加附件"
+        attachButton.accessibilityIdentifier = "chat.attach"
         attachButton.addAction(UIAction { [weak self] _ in self?.attachTapped() }, for: .touchUpInside)
 
         inputField.font = Theme.Font.body
@@ -341,6 +347,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         inputField.isScrollEnabled = false
         inputField.delegate = self
         inputField.accessibilityLabel = "输入消息"
+        inputField.accessibilityIdentifier = "chat.input"
 
         placeholder.text = "Message"
         placeholder.textColor = Theme.text2
@@ -348,6 +355,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         placeholder.isUserInteractionEnabled = false
         placeholder.isAccessibilityElement = false
         sendButton.isHidden = true
+        sendButton.accessibilityIdentifier = "chat.send"
         sendButton.addAction(UIAction { [weak self] _ in self?.sendTapped() }, for: .touchUpInside)
 
         readOnlyLabel.text = "旧版记录 · 只读"

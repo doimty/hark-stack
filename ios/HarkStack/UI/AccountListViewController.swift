@@ -40,6 +40,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             barButtonSystemItem: .add, target: self, action: #selector(addTapped))
         navigationItem.rightBarButtonItem?.accessibilityLabel = "添加账号"
+        navigationItem.rightBarButtonItem?.accessibilityIdentifier = "accounts.add"
 
         searchController.searchResultsUpdater = self
         searchController.obscuresBackgroundDuringPresentation = false
@@ -51,6 +52,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         definesPresentationContext = true
 
         tableView.dataSource = self
+        tableView.accessibilityIdentifier = "accounts.list"
         tableView.delegate = self
         tableView.register(AccountCell.self, forCellReuseIdentifier: "account")
         tableView.register(AccountRowCell.self, forCellReuseIdentifier: "plain")
@@ -147,6 +149,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         tableView.isHidden = true
         if welcomeView != nil { return }
         let container = UIScrollView()
+        container.accessibilityIdentifier = "login.welcome"
         container.contentInsetAdjustmentBehavior = .never
         container.backgroundColor = Theme.bg
         view.addSubview(container)
@@ -391,11 +394,13 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         switch row {
         case .account(let account):
             let cell = tableView.dequeueReusableCell(withIdentifier: "account", for: indexPath) as! AccountCell
+            cell.accessibilityIdentifier = "account.\(account.id)"
             cell.targetID = row.targetID
             cell.configure(account: account, busy: ChatService.shared.busyAction(accountId: account.id))
             return cell
         case .archive(let item):
             let cell = tableView.dequeueReusableCell(withIdentifier: "account", for: indexPath) as! AccountCell
+            cell.accessibilityIdentifier = "archive.\(item.id)"
             cell.targetID = row.targetID
             cell.configureLegacy(item)
             return cell

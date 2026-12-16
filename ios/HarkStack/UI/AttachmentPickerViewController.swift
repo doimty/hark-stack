@@ -29,11 +29,13 @@ final class AttachmentPickerViewController: UICollectionViewController, UICollec
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "最近照片"
+        collectionView.accessibilityIdentifier = "attachments.grid"
         collectionView.backgroundColor = Theme.sheetBg
         collectionView.register(PhotoCell.self, forCellWithReuseIdentifier: "photo")
         navigationItem.leftBarButtonItem = UIBarButtonItem(primaryAction: UIAction(title: "取消") { [weak self] _ in
             self?.dismiss(animated: true)
         })
+        navigationItem.leftBarButtonItem?.accessibilityIdentifier = "attachments.cancel"
         toolbarItems = [
             .flexibleSpace(), action("照片", symbol: "photo.on.rectangle", choice: .library),
             .flexibleSpace(), action("文件", symbol: "folder", choice: .files), .flexibleSpace(),
@@ -48,6 +50,7 @@ final class AttachmentPickerViewController: UICollectionViewController, UICollec
         config.imagePadding = 6
         config.baseForegroundColor = Theme.accent
         let button = UIButton(configuration: config)
+        button.accessibilityIdentifier = title == "照片" ? "attachments.library" : "attachments.files"
         button.addAction(UIAction { [weak self] _ in self?.finish(choice) }, for: .touchUpInside)
         return UIBarButtonItem(customView: button)
     }
@@ -62,6 +65,7 @@ final class AttachmentPickerViewController: UICollectionViewController, UICollec
                 }
             }
             navigationItem.rightBarButtonItem = UIBarButtonItem(primaryAction: authorize)
+            navigationItem.rightBarButtonItem?.accessibilityIdentifier = "attachments.authorize"
             return
         }
         navigationItem.rightBarButtonItem = nil
@@ -92,6 +96,7 @@ final class AttachmentPickerViewController: UICollectionViewController, UICollec
     override func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "photo", for: indexPath) as! PhotoCell
         cell.configure(photos?.object(at: indexPath.item))
+        cell.accessibilityIdentifier = "attachment.photo.\(indexPath.item)"
         return cell
     }
 

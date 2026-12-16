@@ -133,10 +133,26 @@
 
 Yahel 新优先级（本轮 CI 成功后立即开始）：新增 XCUITest target，在 GitHub Actions 的 iOS Simulator 实际点击和输入，覆盖启动、邮箱/Google/Apple 登录入口及邮箱表单、账号列表滚动与进入会话、气泡/顶栏/输入栏、呼出键盘/输入/发送状态和附件网格。使用稳定 accessibilityIdentifier，无坐标硬点；关键页面截图与失败现场随 xcresult/screenshot artifact 上传，须跑绿并确认截图产物存在后才继续其他自审查。使用独立测试数据及模拟服务边界，不调用真实账号或把模拟器结果当作 iOS 15.1.1 真机/真实认证验收。
 
+## 2026-12-16 · HarkAPI 验收与 Actions UI 点击验证
+
+恢复提交 `3282d7c6782fb2f086fedc7b122a1cf9da4b45c8` 已从直接父提交 `61f11e5` 经 deploy key SSH 443 非强制快进推 main，推送后 SHA 一致。[CI 49774405627](https://github.com/doimty/hark-stack/actions/runs/49774405627) 于 10:36:35 UTC 前全部成功：UIKit 单元测试（含 3 项 HarkAPI 生命周期回归）、设备 IPA、arm64 / iOS 15.0 下限检查及上传通过。产物 `hark-unsigned-ios15` / `16986758853` 与恢复提交 SHA 一致，只有一次 attempt；设备 runner 排队期间没有重复触发。没有执行真实 Hark 或 iOS 15.1.1 真机验证。
+
+本轮依 Yahel 新优先级，只增加可持续运行的 Simulator UI 点击与截图验证：
+
+- XcodeGen 增加 `HarkStackUITests` UI testing target 和独立 `HarkStackUI` scheme；Actions 新增 `Simulator UI taps and screenshots` job，在单元测试后运行，成功后才构建设备 IPA，设备下限仍为 iOS 15.0。
+- 登录入口、账号行/列表、聊天顶栏/消息/输入栏/发送/附件及附件网格加稳定 accessibilityIdentifier；邮箱 HTML 保留既有 id 并增加明确字段标签。通过元素查询 tap/typeText/swipe，不使用固定坐标点击。
+- 两组 XCUITest 实际启动 App：点击 Google/Apple 进入真实 ASWebAuthenticationSession 的本地授权页，再通过回调进入会话；邮箱页仍使用原 WebKit 表单，输入邮箱/密码后登录。另一组在浅/深色下滚动 20 个账号、点击进入末尾会话，检查收发气泡与顶栏、聚焦呼出软件键盘、输入/检查发送按钮/发送并收到固定回复、点击附件打开网格及取消。
+- 测试夹具仅编译进 Debug 模拟器并需 `--uitesting` 参数：独立临时账号库、内存凭据、URLProtocol 本地 API 响应与邮箱 fetch 替身，Google/Apple 授权页由 runner loopback 服务提供。生产控制器、表单 JS、任务/存储流程和布局照常执行；不使用真实账号、密码、外部验证码或真实认证成功结论。
+- 关键页面的 XCTAttachment 均 `keepAlways`；保留失败终场截图和 accessibility hierarchy。脚本导出全部截图及完整 xcresult/log，`always()` 上传 `hark-ui-simulator-evidence`。成功时进一步要求 20 个指定页面名称各自对应有效导出 PNG，缺失即 job 失败；浅/深色页面及键盘均留证。
+
+本地验证：`git diff --check`、shell/Python 语法及工程/workflow YAML 解析通过；loopback 授权服务的两种 provider/nonce 编码与非法 nonce 拒绝已验证；截图校验脚本已验证完整清单通过、缺图和无效 PNG 拒绝。查阅 XcodeGen target/scheme 规范及 xcresulttool export attachments 参数。Linux 没有 Xcode/Simulator，尚未编译 UI target 或执行任何 UI 点击；须等待本提交的 Actions 实际测试和截图产物。模拟器验证不能替代 iOS 15.1.1 真机验收。
+
+交付状态：待本轮提交、远端直接父提交核对和 deploy key SSH 非强制推 main；先修本轮 CI 的实际失败，整轮通过并确认截图 artifact 后才继续附件导入。CI/SHA/产物及必要修复在后续一轮补记。
+
 ## 待办顺序
 
-1. 先取得上述 HarkAPI 恢复提交的独立 CI 终态，测试和设备构建全部成功才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码失败先读日志修复。
-2. 立即优先完成 Actions XCUITest UI 点击及截图留证，跑绿并确认截图 artifact 后再处理附件导入、额度及稳定性。附件下一项已确认：UI 规范 §4.6 要求批量超限时不添加、读取期间禁用移除；当前 UIKit 逐个追加、途中失败继续并允许移除，需改为整批暂存验证后追加。另发现 `AuthService.swift` OAuth 429 提示中 `(retryAfter + 59) / 60` 对 `Int.max` 可溢出，列入附件之后的稳定性修复。Rust Cookie 对应边界、照片完整 UIImage 内存占用、气泡尾随换行/图片文件状态仍待核验。均每轮一个小任务、一个提交、一次快进推 main，并等待 CI 成功。
+1. 先取得本轮 XCUITest 提交的独立 CI 终态，单元测试、模拟器点击、截图检查及上传、设备构建全部成功且截图 artifact 存在才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
+2. UI 点击及截图验收后继续附件导入、额度及稳定性。附件下一项已确认：UI 规范 §4.6 要求批量超限时不添加、读取期间禁用移除；当前 UIKit 逐个追加、途中失败继续并允许移除，需改为整批暂存验证后追加。另发现 `AuthService.swift` OAuth 429 提示中 `(retryAfter + 59) / 60` 对 `Int.max` 可溢出，列入附件之后的稳定性修复。Rust Cookie 对应边界、照片完整 UIImage 内存占用、气泡尾随换行/图片文件状态仍待核验。均每轮一个小任务、一个提交、一次快进推 main，并等待 CI 成功。
 3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
 

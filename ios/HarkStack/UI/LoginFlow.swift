@@ -164,6 +164,9 @@ final class LoginChoicesView: UIView {
         styleRow(googleButton, title: "使用 Google 登录", symbol: "g.circle.fill", tint: .systemBlue)
         styleRow(appleButton, title: "使用 Apple 登录", symbol: "apple.logo", tint: Theme.text)
         styleRow(emailButton, title: "使用邮箱登录", symbol: "envelope.fill", tint: .systemTeal)
+        googleButton.accessibilityIdentifier = "login.google"
+        appleButton.accessibilityIdentifier = "login.apple"
+        emailButton.accessibilityIdentifier = "login.email"
         googleButton.addAction(UIAction { [weak self] _ in self?.onLogin?("google") }, for: .touchUpInside)
         appleButton.addAction(UIAction { [weak self] _ in self?.onLogin?("apple") }, for: .touchUpInside)
         emailButton.addAction(UIAction { [weak self] _ in self?.onLogin?("email") }, for: .touchUpInside)

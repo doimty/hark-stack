@@ -195,6 +195,12 @@ enum AuthService {
         var comps = URLComponents(string: "https://app.hark.com/api/auth/expo-authorization-proxy")!
         comps.queryItems = [URLQueryItem(name: "authorizationURL", value: authUrl),
                             URLQueryItem(name: "hark_region", value: region)]
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled {
+            return OAuthStart(browserUrl: UIAutomation.browserURL(provider: providerClean, nonce: pkce.nonce),
+                              region: region, pkce: pkce)
+        }
+        #endif
         return OAuthStart(browserUrl: comps.url!, region: region, pkce: pkce)
     }
 

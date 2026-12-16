@@ -4,7 +4,12 @@ import Foundation
 /// atomic write via temp+rename, schema v2 stamped on save.
 /// Legacy accounts.json archive is read-only Hark-only projection.
 final class AccountStore {
-    static let shared = AccountStore()
+    static let shared: AccountStore = {
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled { return UIAutomation.makeStore() }
+        #endif
+        return AccountStore()
+    }()
 
     struct StoreError: Error, CustomStringConvertible {
         let message: String
