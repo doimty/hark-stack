@@ -272,7 +272,7 @@ final class ReliabilityTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent("hark-v1.json")
         let original = try Data(contentsOf: file)
-        for action in [ChatService.BusyAction.send, .approval, .refresh] {
+        for action in [ChatService.BusyAction.send, .approval, .refresh, .login] {
             let entered = expectation(description: "worker \(action.rawValue)")
             let worker = Task {
                 try await service.run(accountId: account.id, action: action) {

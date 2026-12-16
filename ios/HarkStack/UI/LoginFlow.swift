@@ -1,9 +1,9 @@
 import UIKit
 @_weakLinked import AuthenticationServices
 
-/// Login presentation: unified WKWebView channel primary (email/Google/Apple
-/// all inside hark.com/login), native social-start + ASWebAuthenticationSession
-/// as fallback with clear error.
+/// Email uses an isolated WKWebView; Google/Apple use the system browser.
+/// Every entry holds the global login lease and the reauthenticated account's
+/// task slot through browser completion, identity checks and vault persistence.
 enum LoginFlow {
     private static var authSession: ASWebAuthenticationSession?
     private static var anchor: AuthAnchor?
@@ -21,9 +21,20 @@ enum LoginFlow {
     static func login(from presenter: UIViewController, provider: String = "email",
                       existingId: String?,
                       completion: @escaping (Result<Account, HarkError>) -> Void) {
+        let lease: ChatService.LoginLease
+        do {
+            lease = try ChatService.shared.beginLogin(existingId: existingId)
+        } catch {
+            completion(.failure((error as? HarkError) ?? HarkError(String(describing: error))))
+            return
+        }
+        let complete: (Result<Account, HarkError>) -> Void = { result in
+            guard lease.finish() else { return }
+            completion(result)
+        }
         if provider == "google" || provider == "apple" {
-            loginViaNativeOAuth(from: presenter, provider: provider,
-                                existingId: existingId, completion: completion)
+            performNativeOAuth(from: presenter, provider: provider,
+                               existingId: existingId, completion: complete)
             return
         }
         let controller = WebLoginViewController { result in
@@ -33,17 +44,17 @@ enum LoginFlow {
                     do {
                         let account = try await AuthService.finishLogin(
                             store: .shared, raw: raw, existingId: existingId)
-                        DispatchQueue.main.async { completion(.success(account)) }
+                        DispatchQueue.main.async { complete(.success(account)) }
                     } catch let e as HarkError {
-                        DispatchQueue.main.async { completion(.failure(e)) }
+                        DispatchQueue.main.async { complete(.failure(e)) }
                     } catch {
                         DispatchQueue.main.async {
-                            completion(.failure(HarkError(String(describing: error))))
+                            complete(.failure(HarkError(String(describing: error))))
                         }
                     }
                 }
             case .failure(let error):
-                completion(.failure(error))
+                complete(.failure(error))
             }
         }
         let nav = UINavigationController(rootViewController: controller)
@@ -51,10 +62,17 @@ enum LoginFlow {
         presenter.present(nav, animated: true)
     }
 
-    /// Fallback: native social-start + system auth session + redeem.
+    /// Preserve the native entry point while sharing the same login lease.
     static func loginViaNativeOAuth(from presenter: UIViewController, provider: String,
                                     existingId: String?,
                                     completion: @escaping (Result<Account, HarkError>) -> Void) {
+        login(from: presenter, provider: provider == "apple" ? "apple" : "google",
+              existingId: existingId, completion: completion)
+    }
+
+    private static func performNativeOAuth(from presenter: UIViewController, provider: String,
+                                          existingId: String?,
+                                          completion: @escaping (Result<Account, HarkError>) -> Void) {
         Task {
             do {
                 let start = try await AuthService.startDesktopOAuth(provider: provider)

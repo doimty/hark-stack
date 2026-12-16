@@ -82,6 +82,53 @@ final class ChatService {
         return busy.values.contains(.login)
     }
 
+    /// A browser login outlives its presentation call. Keep its account slot
+    /// until identity verification and credential persistence have settled.
+    final class LoginLease {
+        private let lock = NSLock()
+        private var release: (() -> Void)?
+
+        fileprivate init(_ release: @escaping () -> Void) { self.release = release }
+
+        @discardableResult
+        func finish() -> Bool {
+            lock.lock()
+            let release = self.release
+            self.release = nil
+            lock.unlock()
+            guard let release else { return false }
+            release()
+            return true
+        }
+
+        deinit { finish() }
+    }
+
+    func beginLogin(existingId: String?) throws -> LoginLease {
+        let id = existingId ?? "@new-login"
+        lock.lock()
+        guard !busy.values.contains(.login) else {
+            lock.unlock()
+            throw HarkError("请先完成当前登录")
+        }
+        guard busy[id] == nil else {
+            lock.unlock()
+            throw HarkError("请等待当前操作完成")
+        }
+        busy[id] = .login
+        lock.unlock()
+        // Revalidate after taking the slot; a previously removed account must
+        // never open a browser and later recreate its credential packet.
+        do {
+            if let existingId { _ = try accountForOperation(existingId) }
+        } catch {
+            finish(id)
+            throw error
+        }
+        notify(id)
+        return LoginLease { self.finish(id) }
+    }
+
     private func notify(_ accountId: String) {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: Self.busyChangedNotification, object: self,
@@ -108,6 +155,9 @@ final class ChatService {
                           _ work: @escaping () async throws -> T) throws -> Task<T, Error> {
         lock.lock(); defer { lock.unlock() }
         guard busy[id] == nil else { throw HarkError("请等待当前操作完成") }
+        if action == .login && busy.values.contains(.login) {
+            throw HarkError("请先完成当前登录")
+        }
         let worker = Task<T, Error> {
             try Task.checkCancellation()
             return try await work()
