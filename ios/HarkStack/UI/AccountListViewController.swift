@@ -18,7 +18,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         busyLabel.font = Theme.Font.title
         busyLabel.textColor = Theme.text
         let stack = UIStackView(arrangedSubviews: [spinner, busyLabel])
-        stack.spacing = 6
+        stack.spacing = Theme.Space.small
         stack.alignment = .center
         return stack
     }()
@@ -180,14 +180,14 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
 
         let stack = UIStackView(arrangedSubviews: [wave, heading, paragraph, choices])
         stack.axis = .vertical
-        stack.spacing = 8
-        stack.setCustomSpacing(20, after: wave)
-        stack.setCustomSpacing(28, after: paragraph)
+        stack.spacing = Theme.Space.medium
+        stack.setCustomSpacing(Theme.Space.large, after: wave)
+        stack.setCustomSpacing(Theme.Space.section, after: paragraph)
         container.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = container.contentLayoutGuide
         let frame = container.frameLayoutGuide
-        let preferredWidth = stack.widthAnchor.constraint(equalTo: frame.widthAnchor, constant: -40)
+        let preferredWidth = stack.widthAnchor.constraint(equalTo: frame.widthAnchor, constant: -2 * Theme.Space.large)
         preferredWidth.priority = .defaultHigh
         let preferredHeight = content.heightAnchor.constraint(equalTo: frame.heightAnchor)
         preferredHeight.priority = .defaultLow
@@ -196,11 +196,11 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
             preferredHeight,
             stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 420),
-            stack.widthAnchor.constraint(lessThanOrEqualTo: frame.widthAnchor, constant: -40),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: Theme.Layout.welcomeMaximumWidth),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: frame.widthAnchor, constant: -2 * Theme.Space.large),
             preferredWidth,
-            stack.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor, constant: 24),
-            wave.heightAnchor.constraint(equalToConstant: 84),
+            stack.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor, constant: Theme.Space.section),
+            wave.heightAnchor.constraint(equalToConstant: Theme.Layout.welcomeWaveHeight),
         ])
         welcomeView = container
     }
@@ -313,7 +313,7 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         Theme.styleField(field)
         let stack = UIStackView(arrangedSubviews: [body, field])
         stack.axis = .vertical
-        stack.spacing = 14
+        stack.spacing = Theme.Space.regular
         sheet.setContent(stack)
         sheet.addAction(title: "保存", style: .strong) { [weak self, weak sheet] in
             guard let self else { return }
@@ -524,12 +524,12 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         textView.text = text
         textView.isEditable = false
         textView.font = Theme.Font.detail
-        textView.textContainerInset = UIEdgeInsets(top: 14, left: 11, bottom: 14, right: 11)
+        textView.textContainerInset = UIEdgeInsets(top: Theme.Space.regular, left: Theme.Space.regular, bottom: Theme.Space.regular, right: Theme.Space.regular)
         textView.backgroundColor = Theme.sheetCell
         textView.textColor = Theme.text
         Theme.round(textView)
         textView.accessibilityLabel = "对话文本"
-        textView.heightAnchor.constraint(equalToConstant: 280).isActive = true
+        textView.heightAnchor.constraint(equalToConstant: Theme.Layout.exportHeight).isActive = true
         sheet.setContent(textView)
         sheet.addAction(title: "复制文本", style: .strong) { [weak sheet] in
             UIPasteboard.general.string = text
@@ -581,11 +581,11 @@ final class AccountCell: AccountRowCell {
     private let nameLabel = UILabel()
     private let timeLabel = UILabel()
     private let previewLabel = UILabel()
-    private let badge = InsetLabel(insets: UIEdgeInsets(top: 0, left: 5, bottom: 0, right: 5))
+    private let badge = InsetLabel(insets: Theme.Layout.badgeInsets)
     private let pinIcon = UIImageView(image: UIImage(systemName: "pin.fill", withConfiguration:
-        UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
+        UIImage.SymbolConfiguration(pointSize: Theme.Icon.small, weight: .semibold)))
     private let muteIcon = UIImageView(image: UIImage(systemName: "speaker.slash.fill", withConfiguration:
-        UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)))
+        UIImage.SymbolConfiguration(pointSize: Theme.Icon.small, weight: .semibold)))
     private let spinner = UIActivityIndicatorView(style: .medium)
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -610,7 +610,7 @@ final class AccountCell: AccountRowCell {
         badge.textAlignment = .center
         badge.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         badge.setContentCompressionResistancePriority(UILayoutPriority(999), for: .horizontal)
-        Theme.round(badge, radius: 10)
+        Theme.round(badge, radius: Theme.Layout.badgeDiameter / 2)
         pinIcon.tintColor = Theme.accent
         muteIcon.tintColor = Theme.text3
         pinIcon.contentMode = .scaleAspectFit
@@ -621,11 +621,11 @@ final class AccountCell: AccountRowCell {
 
         let identity = UIStackView(arrangedSubviews: [nameLabel, pinIcon, muteIcon])
         identity.alignment = .center
-        identity.spacing = 5
+        identity.spacing = Theme.Space.xs
         let summary = UIStackView(arrangedSubviews: [previewLabel, badge, spinner])
         summary.alignment = .center
-        summary.spacing = 8
-        let badgeWidth = badge.widthAnchor.constraint(greaterThanOrEqualToConstant: 20)
+        summary.spacing = Theme.Space.medium
+        let badgeWidth = badge.widthAnchor.constraint(greaterThanOrEqualToConstant: Theme.Layout.badgeDiameter)
         badgeWidth.priority = UILayoutPriority(999)
         for sub in [avatar, identity, timeLabel, summary] {
             contentView.addSubview(sub)
@@ -637,14 +637,14 @@ final class AccountCell: AccountRowCell {
             avatar.widthAnchor.constraint(equalToConstant: Theme.Layout.avatar),
             avatar.heightAnchor.constraint(equalTo: avatar.widthAnchor),
             identity.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Theme.Layout.textInset),
-            identity.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: -12),
-            identity.trailingAnchor.constraint(lessThanOrEqualTo: timeLabel.leadingAnchor, constant: -8),
+            identity.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: -Theme.Layout.listBaselineOffset),
+            identity.trailingAnchor.constraint(lessThanOrEqualTo: timeLabel.leadingAnchor, constant: -Theme.Space.medium),
             timeLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -Theme.Layout.pageInset),
             timeLabel.firstBaselineAnchor.constraint(equalTo: nameLabel.firstBaselineAnchor),
             summary.leadingAnchor.constraint(equalTo: identity.leadingAnchor),
             summary.trailingAnchor.constraint(equalTo: timeLabel.trailingAnchor),
-            summary.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: 12),
-            badge.heightAnchor.constraint(equalToConstant: 20),
+            summary.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: Theme.Layout.listBaselineOffset),
+            badge.heightAnchor.constraint(equalToConstant: Theme.Layout.badgeDiameter),
             badgeWidth,
         ])
     }
@@ -652,7 +652,7 @@ final class AccountCell: AccountRowCell {
 
     func configure(account: Account, busy: ChatService.BusyAction?) {
         let title = Format.accountTitle(account)
-        avatar.configure(id: account.id, title: title, fontSize: 22)
+        avatar.configure(id: account.id, title: title, fontSize: Theme.TypeSize.profile)
         nameLabel.text = title
         pinIcon.isHidden = !account.pinned
         muteIcon.isHidden = !account.muted
@@ -708,7 +708,7 @@ final class AccountCell: AccountRowCell {
     }
 
     func configureLegacy(_ legacy: AccountStore.LegacyAccount) {
-        avatar.configure(id: legacy.id, title: legacy.alias, fontSize: 22)
+        avatar.configure(id: legacy.id, title: legacy.alias, fontSize: Theme.TypeSize.profile)
         nameLabel.text = legacy.alias
         pinIcon.isHidden = true
         muteIcon.isHidden = true
@@ -739,10 +739,10 @@ final class WaveView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     override func draw(_ rect: CGRect) {
-        let bars = 46
-        let unit = min(1, rect.width / 319)
-        let barWidth: CGFloat = 4 * unit
-        let gap: CGFloat = 3 * unit
+        let bars = Theme.Layout.Drawing.waveBars
+        let unit = min(1, rect.width / Theme.Layout.Drawing.waveWidth)
+        let barWidth = Theme.Layout.Drawing.waveBarWidth * unit
+        let gap = Theme.Layout.Drawing.waveGap * unit
         let totalWidth = CGFloat(bars) * barWidth + CGFloat(bars - 1) * gap
         var x = (rect.width - totalWidth) / 2
         for i in 0..<bars {
@@ -751,7 +751,7 @@ final class WaveView: UIView {
             let height = rect.height * CGFloat(heightPct) / 100
             let barRect = CGRect(x: x, y: (rect.height - height) / 2, width: barWidth, height: height)
             Theme.accent.withAlphaComponent(CGFloat(1 - 0.8 * abs(fx))).setFill()
-            UIBezierPath(roundedRect: barRect, cornerRadius: 2).fill()
+            UIBezierPath(roundedRect: barRect, cornerRadius: Theme.Space.xxs).fill()
             x += barWidth + gap
         }
     }

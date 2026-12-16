@@ -4,7 +4,7 @@ import Photos
 final class AttachmentPickerViewController: UICollectionViewController, UICollectionViewDelegateFlowLayout {
     enum Choice { case photo(UIImage), library, files }
 
-    private static let gap: CGFloat = 2
+    private static let gap = Theme.Layout.Attachment.gap
     private var onPick: ((Choice) -> Void)?
     private var photos: PHFetchResult<PHAsset>?
     private var selectionRequest: PHImageRequestID?
@@ -46,10 +46,16 @@ final class AttachmentPickerViewController: UICollectionViewController, UICollec
     private func action(_ title: String, symbol: String, choice: Choice) -> UIBarButtonItem {
         var config = UIButton.Configuration.plain()
         config.title = title
-        config.image = UIImage(systemName: symbol)
-        config.imagePadding = 6
+        config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: Theme.Icon.attachment))
+        config.imagePadding = Theme.Space.small
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var result = attributes
+            result.font = Theme.Font.emphasis
+            return result
+        }
         config.baseForegroundColor = Theme.accent
         let button = UIButton(configuration: config)
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: Theme.Layout.touchTarget).isActive = true
         button.accessibilityIdentifier = title == "照片" ? "attachments.library" : "attachments.files"
         button.addAction(UIAction { [weak self] _ in self?.finish(choice) }, for: .touchUpInside)
         return UIBarButtonItem(customView: button)
@@ -89,7 +95,7 @@ final class AttachmentPickerViewController: UICollectionViewController, UICollec
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
                         sizeForItemAt indexPath: IndexPath) -> CGSize {
-        let side = floor((collectionView.bounds.width - 2 * Self.gap) / 3)
+        let side = floor((collectionView.bounds.width - (Theme.Layout.Attachment.columns - 1) * Self.gap) / Theme.Layout.Attachment.columns)
         return CGSize(width: side, height: side)
     }
 
@@ -176,7 +182,7 @@ private final class PhotoCell: UICollectionViewCell {
 
     func configure(_ asset: PHAsset?) {
         thumbnail.contentMode = .center
-        thumbnail.image = UIImage(systemName: "photo", withConfiguration: UIImage.SymbolConfiguration(pointSize: 26))
+        thumbnail.image = UIImage(systemName: "photo", withConfiguration: UIImage.SymbolConfiguration(pointSize: Theme.Icon.placeholder))
         accessibilityLabel = "从相册选择照片"
         guard let asset else { return }
         assetID = asset.localIdentifier

@@ -15,11 +15,20 @@ enum UIAutomation {
     static let rawCookies = """
     [{"name":"session_token","value":"ui-test-only","domain":"app.hark.com","path":"/","secure":true,"httpOnly":true}]
     """
+    static let holdsGeneration = ProcessInfo.processInfo.arguments.contains("--fixture-generation")
+    static let failsSync = ProcessInfo.processInfo.arguments.contains("--fixture-sync-failure")
+    private static let today = UInt64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
+        + UInt64((9 * 3600 + 41 * 60) * 1000)
     static let initialMessages: [ChatMessage] = [
-        ChatMessage(role: "user", content: "Hello Hark", createdAtMs: 1_797_412_000_000,
+        ChatMessage(role: "user", content: "Hello Hark", createdAtMs: today - 86_400_000,
                     media: [], clientId: "fixture-user", state: .synced, serverId: "fixture-user", retryText: "Hello Hark"),
-        ChatMessage(role: "assistant", content: "欢迎使用 Hark Stack。\n消息、附件与账号各自保存。",
-                    createdAtMs: 1_797_412_001_000, media: [], clientId: nil, state: .synced,
+        ChatMessage(role: "assistant", content: "欢迎使用 Hark Stack。",
+                    createdAtMs: today - 86_399_000, media: [], clientId: nil, state: .synced,
+                    serverId: "fixture-welcome", retryText: nil),
+        ChatMessage(role: "user", content: "帮我整理今天的计划，先处理重要的事。", createdAtMs: today,
+                    media: [], clientId: "fixture-plan", state: .synced, serverId: "fixture-plan", retryText: nil),
+        ChatMessage(role: "assistant", content: "可以。先选出今天最重要的三件事，再安排时间。\n每完成一项，就留一点空隙休息。\nKeep it simple, one step at a time.",
+                    createdAtMs: today + 1_000, media: [], clientId: nil, state: .synced,
                     serverId: "fixture-assistant", retryText: nil),
     ]
 
@@ -36,10 +45,16 @@ enum UIAutomation {
                 quota.planLabel = "每日上限"
                 quota.planValue = "已使用 25%"
                 quota.planUsedPercent = 25
-                let account = Account(id: id, alias: String(format: "UI 会话 %02d", index + 1),
+                var account = Account(id: id, alias: String(format: "UI 会话 %02d", index + 1),
                                       email: "fixture\(index)@example.invalid", subject: "id:ui-fixture-\(index)",
                                       expired: false, quota: quota, messages: messages,
                                       threadUrl: "https://app.hark.com/chat/ui-fixture", approval: nil)
+                // Include ordinary, muted and wide unread badges in list evidence.
+                if index < 3 {
+                    account.unreadCount = [1, 12, 128][index]
+                    account.unreadMessageIds = ["fixture-assistant"]
+                    account.muted = index == 1
+                }
                 do {
                     try store.insert(account)
                     savePacket(id: id, packet: AuthService.packetJSON(subject: account.subject, data: rawCookies))
@@ -114,8 +129,9 @@ enum UIAutomation {
             guard let text = json?["message"] as? String,
                   let id = json?["responseMessageId"] as? String else { throw URLError(.badServerResponse) }
             sent.append(["id": "user-" + id, "role": "user", "content": text])
-            sent.append(["id": id, "role": "assistant", "content": "UI reply: " + text,
-                         "isStreaming": false, "jobStatus": "completed"])
+            sent.append(["id": id, "role": "assistant",
+                         "content": holdsGeneration ? "正在整理你的计划…" : "UI reply: " + text,
+                         "isStreaming": holdsGeneration, "jobStatus": holdsGeneration ? "running" : "completed"])
             value = ["ok": true]
         case "/api/sync/poll":
             let initial = initialMessages.map {
@@ -136,6 +152,14 @@ final class UIAutomationProtocol: URLProtocol {
 
     override func startLoading() {
         do {
+            if UIAutomation.failsSync, request.url?.path == "/api/sync/poll" {
+                let response = HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: "HTTP/1.1",
+                                               headerFields: ["Content-Type": "application/json"])!
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data("{}".utf8))
+                client?.urlProtocolDidFinishLoading(self)
+                return
+            }
             let data = try UIAutomation.response(for: request)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
                                            headerFields: ["Content-Type": "application/json"])!

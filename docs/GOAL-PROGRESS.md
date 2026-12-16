@@ -205,10 +205,20 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 恢复提交 `528c8aa24e50dfe4fd9e52bb4e6328651817c13e` 已由直接父提交 `fffced2` 经 SSH 非强制快进推 main，推送后远端一致。[CI 49819424199](https://github.com/doimty/hark-stack/actions/runs/49819424199) 于 14:41 UTC 后终态取消：测试 job `153497434951` 没有 steps，注释为 runner 多次分配失败及 internal server error；UI `153508917103`、IPA `153508918899` 跳过，产物为空。本条仅记录容量取消再触发收尾 CI。UI token 草稿尚未提交/推送，不混入本次 docs-only 重试；继续遵守新 UI 先模拟器截图验证后推送的要求。
 
+## 2026-12-16 · 附件完整 CI 收尾与 UI 统一尺寸预览
+
+恢复提交 `4bb870db27c51f2ca7acbad0f0475eea64551d64` 已从直接父提交 `528c8aa` 经 deploy key SSH 普通快进推 main。恢复后再次通过 SSH 核对远端 main 一致。[CI 49823704374](https://github.com/doimty/hark-stack/actions/runs/49823704374) 于 15:10 UTC 前三个 job 全部成功：单元测试 `153512788793`、Simulator UI `153515609362`、设备 IPA `153523783355`；本轮没有重复触发。UI 日志为 2 tests / 0 failures，下载产物 `17012663189`（22,909,672 字节），ZIP SHA256 `cc30d8d99436a75cf0ac639ab9132968672db3b577d0545256ce5393b8d02609` 与 GitHub 一致；用该基线提交的 gate 验证 20 指定页面/23 PNG。设备产物 `17013183522` 已下载，745,636 字节、ZIP SHA256 `48f8c8f49ca0c5c99f19c1febda31a2b87180aaa896d3441451558f107f3a33f` 一致，内含 `hark-ios15-unsigned.ipa`，Info.plist MinimumOSVersion=15.0。附件批量原子性这一轮至此完整收尾，暂停 OAuth 等其它自进化。
+
+本轮只处理 Yahel 的 UI 尺寸反馈。统一尺寸表、固定 Telegram 源码行号及 Hark 适配差异见 [UIKit scale](uikit-scale.md)。所有 UIKit 页面主要间距/字号/图标/圆角/触控/布局尺寸统一引用 Theme；邮箱 HTML 也从同一 token 插值。顶栏使用一致薄材质与描边，头像 28、导航图形 18、17/13 标题，右侧搜索/头像共用一组；保留系统 back item。气泡正文 16、最大宽 .68/340、6/11 inset、11pt 同行时间/13×11 勾，日期 22×13；停止与发送共享蓝色 33pt 圆盘/44pt 槽；输入框多行圆角封顶 16.5。聊天错误提示改为独立 header row 推挤 table，可关闭后归还空间，横幅 13pt 文本/16pt 图形/44pt 关闭槽。不是原样恢复旧版顶栏。
+
+新增真实 UIKit 几何回归与 XCUITest 生成中/停止、同步 HTTP 503 横幅/关闭、账号信息 push/back 截图；原 20 页面门槛保留并扩为 30，失败依然上传证据。生成中与同步失败通过 Debug Simulator 的网络 fixture 触发真实 ChatService/控制器路径，不伪造生产布局状态。此前 Telegram 图片未随恢复上下文附上，当前磁盘未找到，不声称已复看旧图；固定源码已实际取得并按参数校准。
+
+交付路径：Linux 无 Xcode/Simulator，先提交/普通 SSH 推独立 `feat/ui-scale-preview` 跑 Actions；main 保持 `4bb870d`。预览全部成功后下载 artifact、核摘要、逐张目视关键界面比例/遮挡/留白，必要时继续修预览；截图合格后才快进 main 并等待完整 main CI。当前仅本地草稿和静态检查，尚未执行新 UI 的模拟点击/目视验收，也未进行 iOS 15.1.1 真机验收。
+
 ## 待办顺序
 
-1. 先完成附件设备 runner 取消后的完整 CI 收尾；单元测试、模拟器点击、20 张截图检查/上传、设备构建全部成功，确认截图和 IPA artifact。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
-2. 随后只做 Yahel 22:11 CST 的 UI 整改：统一 token、引用 Telegram 参数并校准六类比例问题，取得新 UI 的模拟器截图验证再推送。OAuth 429 溢出、Rust Cookie 边界、照片解码内存和其它稳定性自进化全部暂缓。
+1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
+2. UI 整改完整交付前，OAuth 429 溢出、Rust Cookie 边界、照片解码内存和其它稳定性自进化全部暂缓。
 3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
 

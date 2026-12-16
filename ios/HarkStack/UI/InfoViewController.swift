@@ -78,10 +78,10 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     private func setupHeader() {
-        headerView.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 210)
-        avatar.widthAnchor.constraint(equalToConstant: 96).isActive = true
-        avatar.heightAnchor.constraint(equalToConstant: 96).isActive = true
-        nameLabel.font = .systemFont(ofSize: 22, weight: .bold)
+        headerView.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: Theme.Layout.profileHeaderEstimate)
+        avatar.widthAnchor.constraint(equalToConstant: Theme.Layout.profileAvatar).isActive = true
+        avatar.heightAnchor.constraint(equalToConstant: Theme.Layout.profileAvatar).isActive = true
+        nameLabel.font = Theme.Font.profile
         nameLabel.textColor = Theme.text
         nameLabel.textAlignment = .center
         emailLabel.font = Theme.Font.preview
@@ -94,22 +94,22 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
         let stack = UIStackView(arrangedSubviews: [avatar, nameLabel, emailLabel, noteLabel])
         stack.axis = .vertical
         stack.alignment = .center
-        stack.spacing = 4
-        stack.setCustomSpacing(12, after: avatar)
+        stack.spacing = Theme.Space.xs
+        stack.setCustomSpacing(Theme.Space.regular, after: avatar)
         headerView.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: 24),
-            stack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -24),
-            stack.topAnchor.constraint(equalTo: headerView.topAnchor, constant: 26),
-            stack.bottomAnchor.constraint(equalTo: headerView.bottomAnchor, constant: -8),
+            stack.leadingAnchor.constraint(equalTo: headerView.leadingAnchor, constant: Theme.Space.section),
+            stack.trailingAnchor.constraint(equalTo: headerView.trailingAnchor, constant: -Theme.Space.section),
+            stack.topAnchor.constraint(equalTo: headerView.topAnchor, constant: Theme.Space.section),
+            stack.bottomAnchor.constraint(equalTo: headerView.bottomAnchor, constant: -Theme.Space.medium),
         ])
     }
 
     @objc private func reload() {
         if let account {
             let title = Format.accountTitle(account)
-            avatar.configure(id: account.id, title: title, fontSize: 38)
+            avatar.configure(id: account.id, title: title, fontSize: Theme.TypeSize.profileInitial)
             nameLabel.text = title
             emailLabel.text = (!account.email.isEmpty && account.email != account.alias)
                 ? account.email : nil
@@ -147,7 +147,7 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
                  footer: "默认走系统代理/VPN，留空为系统代理。修改立即生效，无需重启。"),
             ]
         } else if let legacyAccount {
-            avatar.configure(id: legacyAccount.id, title: legacyAccount.alias, fontSize: 38)
+            avatar.configure(id: legacyAccount.id, title: legacyAccount.alias, fontSize: Theme.TypeSize.profileInitial)
             nameLabel.text = legacyAccount.alias
             emailLabel.isHidden = true
             noteLabel.text = "旧版记录 · 只读\n这是旧版本保存的对话，只能查看和导出。返回列表添加账号即可开始新对话。"
@@ -189,7 +189,7 @@ final class InfoViewController: UIViewController, UITableViewDataSource, UITable
         config.textProperties.color = Theme.text
         config.secondaryTextProperties.font = Theme.Font.detail
         config.secondaryTextProperties.color = Theme.text2
-        config.textToSecondaryTextVerticalPadding = 3
+        config.textToSecondaryTextVerticalPadding = Theme.Layout.secondaryTextGap
         return config
     }
 
@@ -371,8 +371,8 @@ final class QuotaCell: UITableViewCell {
         valueLabel.textColor = Theme.text2
         valueLabel.textAlignment = .right
         track.backgroundColor = Theme.barTrack
-        track.layer.cornerRadius = 2
-        fill.layer.cornerRadius = 2
+        track.layer.cornerRadius = Theme.Space.xxs
+        fill.layer.cornerRadius = Theme.Space.xxs
         track.addSubview(fill)
         fill.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -382,24 +382,24 @@ final class QuotaCell: UITableViewCell {
         ])
         let labels = UIStackView(arrangedSubviews: [label, subLabel])
         labels.axis = .vertical
-        labels.spacing = 1
+        labels.spacing = Theme.Space.hairline
         let topRow = UIStackView(arrangedSubviews: [labels, valueLabel])
         topRow.axis = .horizontal
         topRow.alignment = .center
-        topRow.spacing = 10
+        topRow.spacing = Theme.Space.medium
         let stack = UIStackView(arrangedSubviews: [topRow, track])
         stack.axis = .vertical
-        stack.spacing = 7
+        stack.spacing = Theme.Space.medium
         contentView.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         track.translatesAutoresizingMaskIntoConstraints = false
-        let trackHeight = track.heightAnchor.constraint(equalToConstant: 4)
+        let trackHeight = track.heightAnchor.constraint(equalToConstant: Theme.Space.xs)
         trackHeight.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 12),
-            stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -12),
+            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Theme.Space.page),
+            stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -Theme.Space.page),
+            stack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: Theme.Space.regular),
+            stack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -Theme.Space.regular),
             trackHeight,
         ])
     }

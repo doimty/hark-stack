@@ -150,7 +150,7 @@ final class LoginChoicesView: UIView {
         super.init(frame: .zero)
         let stack = UIStackView()
         stack.axis = .vertical
-        stack.spacing = 14
+        stack.spacing = Theme.Space.regular
         addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -191,7 +191,7 @@ final class LoginChoicesView: UIView {
         noteLabel.textAlignment = .center
         noteLabel.numberOfLines = 0
         stack.addArrangedSubview(noteLabel)
-        stack.setCustomSpacing(10, after: proxyRow)
+        stack.setCustomSpacing(Theme.Space.medium, after: proxyRow)
         refreshProxyValue()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -202,24 +202,24 @@ final class LoginChoicesView: UIView {
         button.backgroundColor = rowColor
         button.pressedFill = Theme.cellPress
         let icon = UIImageView(image: UIImage(systemName: symbol, withConfiguration:
-            UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)))
+            UIImage.SymbolConfiguration(pointSize: Theme.Icon.row, weight: .medium)))
         icon.contentMode = .center
         icon.tintColor = symbol == "apple.logo" ? Theme.bg : .white
         icon.backgroundColor = tint
-        Theme.round(icon, radius: 7)
+        Theme.round(icon, radius: Theme.Radius.small)
         let label = UILabel()
         label.text = title
         label.font = Theme.Font.body
         label.textColor = Theme.text
         let chevron = UIImageView(image: UIImage(systemName: "chevron.forward", withConfiguration:
-            UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
+            UIImage.SymbolConfiguration(pointSize: Theme.Icon.small, weight: .semibold)))
         chevron.contentMode = .scaleAspectFit
         chevron.tintColor = Theme.text3
         chevron.setContentCompressionResistancePriority(.required, for: .horizontal)
         let contents = UIStackView(arrangedSubviews: [icon, label])
         contents.alignment = .center
-        contents.spacing = 8
-        contents.setCustomSpacing(12, after: icon)
+        contents.spacing = Theme.Space.medium
+        contents.setCustomSpacing(Theme.Space.regular, after: icon)
         if let detail { contents.addArrangedSubview(detail) }
         contents.addArrangedSubview(chevron)
         contents.isUserInteractionEnabled = false
@@ -227,12 +227,12 @@ final class LoginChoicesView: UIView {
         contents.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             button.heightAnchor.constraint(equalToConstant: Theme.Layout.actionHeight),
-            icon.widthAnchor.constraint(equalToConstant: 30),
+            icon.widthAnchor.constraint(equalToConstant: Theme.Layout.providerIconBox),
             icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
-            chevron.widthAnchor.constraint(equalToConstant: 8),
-            chevron.heightAnchor.constraint(equalToConstant: 13),
-            contents.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 14),
-            contents.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -14),
+            chevron.widthAnchor.constraint(equalToConstant: Theme.Icon.chevron.width),
+            chevron.heightAnchor.constraint(equalToConstant: Theme.Icon.chevron.height),
+            contents.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: Theme.Space.regular),
+            contents.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -Theme.Space.regular),
             contents.centerYAnchor.constraint(equalTo: button.centerYAnchor),
         ])
         if button === googleButton || button === appleButton {

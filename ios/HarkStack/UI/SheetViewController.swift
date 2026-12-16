@@ -45,9 +45,9 @@ final class SheetViewController: UIViewController {
         button.pressedFill = primary ? Theme.primaryPressed : Theme.cellPress
         if let symbol {
             button.setImage(UIImage(systemName: symbol, withConfiguration:
-                UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)), for: .normal)
-            button.imageEdgeInsets = UIEdgeInsets(top: 0, left: -4, bottom: 0, right: 4)
-            button.titleEdgeInsets = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: -4)
+                UIImage.SymbolConfiguration(pointSize: Theme.Icon.row, weight: .medium)), for: .normal)
+            button.imageEdgeInsets = UIEdgeInsets(top: 0, left: -Theme.Space.xs, bottom: 0, right: Theme.Space.xs)
+            button.titleEdgeInsets = UIEdgeInsets(top: 0, left: Theme.Space.xs, bottom: 0, right: -Theme.Space.xs)
         }
         button.heightAnchor.constraint(greaterThanOrEqualToConstant: Theme.Layout.actionHeight).isActive = true
         button.addAction(UIAction { _ in handler() }, for: .touchUpInside)
@@ -75,7 +75,7 @@ final class SheetViewController: UIViewController {
             scroll.bottomAnchor.constraint(equalTo: safe.bottomAnchor),
         ])
         stack.axis = .vertical
-        stack.spacing = 14
+        stack.spacing = Theme.Space.regular
         scroll.addSubview(stack)
         stack.translatesAutoresizingMaskIntoConstraints = false
         let content = scroll.contentLayoutGuide
@@ -86,10 +86,10 @@ final class SheetViewController: UIViewController {
         NSLayoutConstraint.activate([
             content.widthAnchor.constraint(equalTo: frame.widthAnchor),
             stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 24),
+            stack.topAnchor.constraint(equalTo: content.topAnchor, constant: Theme.Space.section),
             stack.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -Theme.Layout.pageInset),
             stack.widthAnchor.constraint(lessThanOrEqualTo: frame.widthAnchor, constant: -2 * Theme.Layout.pageInset),
-            stack.widthAnchor.constraint(lessThanOrEqualToConstant: 480),
+            stack.widthAnchor.constraint(lessThanOrEqualToConstant: Theme.Layout.sheetMaximumWidth),
             preferred,
         ])
         rebuild()
@@ -106,7 +106,7 @@ final class SheetViewController: UIViewController {
         titleLabel.accessibilityTraits = .header
         let header = UIStackView(arrangedSubviews: [titleLabel])
         header.axis = .vertical
-        header.spacing = 4
+        header.spacing = Theme.Space.xs
         if let subtitleText {
             let subtitle = UILabel()
             subtitle.text = subtitleText
@@ -117,7 +117,7 @@ final class SheetViewController: UIViewController {
             header.addArrangedSubview(subtitle)
         }
         stack.addArrangedSubview(header)
-        stack.setCustomSpacing(18, after: header)
+        stack.setCustomSpacing(Theme.Space.page, after: header)
 
         if let contentView { stack.addArrangedSubview(contentView) }
 

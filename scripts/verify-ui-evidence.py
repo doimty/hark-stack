@@ -23,13 +23,13 @@ def attachment_records(value):
         if files:
             existing = [path for path in pngs if path.name in {Path(f).name for f in files}]
             if any(path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n") for path in existing):
-                yield "\n".join(strings)
+                yield strings, {path.name for path in existing}
         for child in value.values():
             if isinstance(child, (dict, list)):
                 yield from attachment_records(child)
 
 
-names = "\n".join(record for value in manifests for record in attachment_records(value))
+records = [record for value in manifests for record in attachment_records(value)]
 required = [
     "login-welcome-google", "login-google-browser", "login-google-complete",
     "login-apple-browser", "login-apple-complete", "login-email-form",
@@ -37,11 +37,21 @@ required = [
 ]
 required += [f"{screen}-{style}" for style in ["light", "dark"] for screen in [
     "accounts", "accounts-scrolled", "chat-bubbles", "chat-input-keyboard-send",
-    "chat-sent", "attachments-grid",
+    "chat-sent", "attachments-grid", "account-info", "chat-generating-stop",
+    "chat-stopped", "chat-sync-failure", "chat-sync-dismissed",
 ]]
-missing = [name for name in required if name not in names]
+screens = {}
+for name in required:
+    files = {file for strings, files in records
+             if any(Path(text).name.startswith((name + "_", name + ".png")) for text in strings)
+             for file in files}
+    if files:
+        screens[name] = sorted(files)
+missing = [name for name in required if name not in screens]
 if missing:
     raise SystemExit("Missing named screenshots: " + ", ".join(missing))
-summary = {"required_screens": required, "exported_png_count": len(pngs)}
+if len({file for files in screens.values() for file in files}) < len(required):
+    raise SystemExit("Required screens must have distinct exported screenshots")
+summary = {"required_screens": required, "screen_files": screens, "exported_png_count": len(pngs)}
 (root.parent / "screenshots-verified.json").write_text(json.dumps(summary, indent=2) + "\n")
 print(f"Verified {len(required)} required screens; exported {len(pngs)} PNG attachments")

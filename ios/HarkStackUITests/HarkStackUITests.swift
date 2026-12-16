@@ -20,11 +20,12 @@ final class HarkStackUITests: XCTestCase {
         }
     }
 
-    private func launch(accounts: Bool = false, dark: Bool = false) {
+    private func launch(accounts: Bool = false, dark: Bool = false, fixtures: [String] = []) {
         app?.terminate()
         app = XCUIApplication()
         app.launchArguments = ["--uitesting", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if accounts { app.launchArguments.append("--fixture-accounts") }
+        app.launchArguments += fixtures
         app.launchEnvironment["UI_TEST_STYLE"] = dark ? "dark" : "light"
         app.launch()
         XCTAssertEqual(app.state, .runningForeground)
@@ -121,10 +122,18 @@ final class HarkStackUITests: XCTestCase {
             XCTAssertTrue(outgoing.exists)
             XCTAssertGreaterThan(incoming.frame.height, 20)
             XCTAssertGreaterThan(outgoing.frame.width, 20)
+            XCTAssertLessThanOrEqual(incoming.frame.width, app.frame.width * 0.68)
             let input = app.textViews["chat.input"]
             let send = app.buttons["chat.send"]
             XCTAssertFalse(send.exists && send.isHittable, "Empty draft must hide send")
             capture("chat-bubbles-\(style)")
+            // Exercise the real info push and native back navigation, keeping
+            // the chat's glass appearance scoped to its own navigation item.
+            tap(header)
+            XCTAssertTrue(app.navigationBars["账号信息"].waitForExistence(timeout: 5))
+            capture("account-info-\(style)")
+            tap(app.navigationBars.buttons["info.back"])
+            XCTAssertTrue(header.waitForExistence(timeout: 5))
             tap(input)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
             input.typeText("Hello from UI")
@@ -152,6 +161,57 @@ final class HarkStackUITests: XCTestCase {
             capture("attachments-grid-\(style)")
             tap(app.buttons["attachments.cancel"])
             XCTAssertTrue(header.waitForExistence(timeout: 5))
+        }
+    }
+
+    func testGeneratingStopAndSyncFailureLayout() {
+        for dark in [false, true] {
+            let style = dark ? "dark" : "light"
+            launch(accounts: true, dark: dark, fixtures: ["--fixture-generation"])
+            tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
+            let input = app.textViews["chat.input"]
+            tap(input)
+            input.typeText("Please keep generating")
+            let send = app.buttons["chat.send"]
+            tap(send)
+            let stopping = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "停止等待"), object: send)
+            XCTAssertEqual(XCTWaiter.wait(for: [stopping], timeout: 10), .completed)
+            let streaming = app.staticTexts["正在整理你的计划…"]
+            XCTAssertTrue(streaming.waitForExistence(timeout: 10))
+            XCTAssertTrue(send.isEnabled && send.isHittable)
+            XCTAssertEqual(send.frame.width, 44, accuracy: 1)
+            XCTAssertEqual(send.frame.height, 45, accuracy: 1)
+            XCTAssertLessThanOrEqual(input.frame.maxX, send.frame.minX + 2)
+            XCTAssertLessThanOrEqual(send.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+            let transcript = app.tables["chat.messages"]
+            XCTAssertLessThanOrEqual(transcript.frame.maxY, input.frame.minY)
+            capture("chat-generating-stop-\(style)")
+            tap(send)
+            let stopped = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                !send.exists || send.label != "停止等待"
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [stopped], timeout: 10), .completed)
+            capture("chat-stopped-\(style)")
+
+            launch(accounts: true, dark: dark, fixtures: ["--fixture-sync-failure"])
+            tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
+            let notice = element("notice.banner")
+            let close = app.buttons["notice.close"]
+            XCTAssertTrue(close.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["notice.message"].label.contains("同步失败"))
+            XCTAssertGreaterThanOrEqual(notice.frame.height, 44)
+            XCTAssertLessThanOrEqual(notice.frame.height, 60)
+            let table = app.tables["chat.messages"]
+            XCTAssertLessThanOrEqual(notice.frame.maxY, table.frame.minY)
+            for date in app.staticTexts.matching(identifier: "chat.date").allElementsBoundByIndex {
+                if date.isHittable { XCTAssertLessThanOrEqual(notice.frame.maxY, date.frame.minY) }
+            }
+            capture("chat-sync-failure-\(style)")
+            let previousTop = table.frame.minY
+            tap(close)
+            XCTAssertFalse(close.exists)
+            XCTAssertLessThan(table.frame.minY, previousTop)
+            capture("chat-sync-dismissed-\(style)")
         }
     }
 }

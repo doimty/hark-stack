@@ -44,7 +44,7 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     /// own /login HTML and entry scripts.
     static var captchaOverride: [String: String]? = nil
     private var blankCheckWork: DispatchWorkItem?
-    private let statusLabel = InsetLabel(insets: UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16))
+    private let statusLabel = InsetLabel(insets: UIEdgeInsets(top: Theme.Space.regular, left: Theme.Space.page, bottom: Theme.Space.regular, right: Theme.Space.page))
 
     init(completion: @escaping (Result<String, HarkError>) -> Void) {
         self.completion = completion
@@ -97,9 +97,9 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
               if (!el && document.body) {
                 el = document.createElement('div');
                 el.id = '__hark_err';
-                el.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:2147483647;' +
-                  'background:rgba(180,30,30,.95);color:#fff;font:13px -apple-system;' +
-                  'padding:10px 12px;border-radius:10px;word-break:break-all;';
+                el.style.cssText = 'position:fixed;left:\(Theme.Space.regular)px;right:\(Theme.Space.regular)px;bottom:\(Theme.Space.regular)px;z-index:2147483647;' +
+                  'background:rgba(180,30,30,.95);color:#fff;font:\(Theme.TypeSize.caption)px -apple-system;' +
+                  'padding:\(Theme.Space.medium)px \(Theme.Space.regular)px;border-radius:\(Theme.Radius.control)px;word-break:break-all;';
                 document.body.appendChild(el);
               }
               if (el) el.textContent = '页面脚本错误：' + msg;
@@ -151,7 +151,7 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
             statusLabel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: Theme.Layout.pageInset),
             statusLabel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -Theme.Layout.pageInset),
             statusLabel.bottomAnchor.constraint(
-                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+                equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -Theme.Space.medium),
         ])
 
         #if DEBUG && targetEnvironment(simulator)
@@ -421,31 +421,32 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         :root { --bg:#000; --ink:#fff; --muted:#aeaeb6; --field:#1c1c1e; --hint:#93939b;
                 --accent:#52a8ff; --primary:#147deb; --pressed:#1266bf; --tint:rgba(82,168,255,.16); }
       }
-      body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.35 -apple-system,system-ui,sans-serif;
+      body { margin:0; background:var(--bg); color:var(--ink); font:\(Theme.TypeSize.title)px/1.35 -apple-system,system-ui,sans-serif;
              -webkit-text-size-adjust:100%; }
-      .wrap { max-width:380px; margin:0 auto; padding:clamp(24px,7vh,64px) 24px 60px; }
-      header { text-align:center; margin-bottom:32px; }
-      .mark { display:block; color:var(--accent); background:var(--tint); margin:0 auto 18px;
-              width:36px; height:36px; padding:18px; border-radius:50%; }
-      h1 { margin:0 0 6px; font-size:28px; line-height:1.25; letter-spacing:-.5px; }
-      .sub { margin:0; font-size:15px; color:var(--muted); }
-      label { display:block; font-size:14px; font-weight:500; margin:18px 0 8px 4px; }
-      input, #go { box-sizing:border-box; width:100%; min-height:52px; padding:14px 16px; font:inherit;
-                   border:none; border-radius:14px; -webkit-appearance:none; }
+      .wrap { max-width:\(Theme.Layout.Login.maximumWidth)px; margin:0 auto;
+              padding:clamp(\(Theme.Space.section)px,7vh,\(Theme.Layout.Login.maximumTopInset)px) \(Theme.Space.section)px \(Theme.Layout.Login.bottomInset)px; }
+      header { text-align:center; margin-bottom:\(Theme.Space.extra)px; }
+      .mark { display:block; color:var(--accent); background:var(--tint); margin:0 auto \(Theme.Space.page)px;
+              width:\(Theme.Layout.Login.markSize)px; height:\(Theme.Layout.Login.markSize)px; padding:\(Theme.Space.page)px; border-radius:50%; }
+      h1 { margin:0 0 \(Theme.Space.small)px; font-size:\(Theme.TypeSize.heading)px; line-height:1.25; letter-spacing:-.5px; }
+      .sub { margin:0; font-size:\(Theme.TypeSize.body)px; color:var(--muted); }
+      label { display:block; font-size:\(Theme.TypeSize.detail)px; font-weight:500; margin:\(Theme.Space.page)px 0 \(Theme.Space.medium)px \(Theme.Space.xs)px; }
+      input, #go { box-sizing:border-box; width:100%; min-height:\(Theme.Layout.actionHeight)px; padding:\(Theme.Space.regular)px \(Theme.Space.page)px; font:inherit;
+                   border:none; border-radius:\(Theme.Radius.group)px; -webkit-appearance:none; }
       input { background:var(--field); color:var(--ink); caret-color:var(--accent); outline:none; }
       input::placeholder { color:var(--hint); opacity:1; }
       input:focus { box-shadow:inset 0 0 0 1.5px var(--accent),0 0 0 3px var(--tint); }
-      #go { margin-top:28px; font-weight:600; color:#fff; background:var(--primary);
+      #go { margin-top:\(Theme.Space.section)px; font-weight:600; color:#fff; background:var(--primary);
             -webkit-tap-highlight-color:transparent; }
       #go:active { background:var(--pressed); }
       #go:disabled { opacity:.55; }
-      #msg { margin-top:16px; font-size:14px; line-height:1.45; color:#ff3b30; text-align:center;
+      #msg { margin-top:\(Theme.Space.page)px; font-size:\(Theme.TypeSize.detail)px; line-height:1.45; color:#ff3b30; text-align:center;
              overflow-wrap:anywhere; }
-      #cap { display:flex; justify-content:center; margin-top:16px; }
-      @media (max-height:570px) {
-        .wrap { padding-top:20px; } .mark { display:none; } header { margin-bottom:22px; }
+      #cap { display:flex; justify-content:center; margin-top:\(Theme.Space.page)px; }
+      @media (max-height:\(Theme.Layout.Login.compactHeight)px) {
+        .wrap { padding-top:\(Theme.Space.large)px; } .mark { display:none; } header { margin-bottom:\(Theme.Space.large)px; }
       }
-      @media (max-width:350px) { .wrap { padding-inline:16px; } }
+      @media (max-width:\(Theme.Layout.Login.narrowWidth)px) { .wrap { padding-inline:\(Theme.Space.page)px; } }
       @media (prefers-reduced-motion:no-preference) {
         input { transition:box-shadow .16s; } #go { transition:background-color .14s,opacity .14s; }
       }

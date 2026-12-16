@@ -21,7 +21,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         tableView.delegate = self
         tableView.backgroundColor = Theme.bgGrouped
         tableView.separatorColor = Theme.sep
-        tableView.estimatedRowHeight = 62
+        tableView.estimatedRowHeight = Theme.Layout.settingsRowEstimate
         tableView.register(AccountRowCell.self, forCellReuseIdentifier: "cell")
         view.addSubview(tableView)
         tableView.translatesAutoresizingMaskIntoConstraints = false
@@ -68,9 +68,9 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         var config = cell.defaultContentConfiguration()
         config.textProperties.font = Theme.Font.body
         config.secondaryTextProperties.font = Theme.Font.detail
-        config.textToSecondaryTextVerticalPadding = 3
-        config.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 11, leading: Theme.Layout.pageInset,
-                                                                  bottom: 11, trailing: Theme.Layout.pageInset)
+        config.textToSecondaryTextVerticalPadding = Theme.Layout.secondaryTextGap
+        config.directionalLayoutMargins = NSDirectionalEdgeInsets(top: Theme.Space.regular, leading: Theme.Layout.pageInset,
+                                                                  bottom: Theme.Space.regular, trailing: Theme.Layout.pageInset)
         cell.accessoryType = .disclosureIndicator
         switch row {
         case .about:
@@ -101,7 +101,7 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
         config.textProperties.color = Theme.text
         config.secondaryTextProperties.color = Theme.text2
         config.imageProperties.tintColor = Theme.accent
-        config.imageProperties.reservedLayoutSize = CGSize(width: 24, height: 24)
+        config.imageProperties.reservedLayoutSize = CGSize(width: Theme.Icon.placeholder, height: Theme.Icon.placeholder)
         cell.contentConfiguration = config
         return cell
     }

@@ -44,7 +44,7 @@ final class MessageCellLayoutTests: XCTestCase {
         }
         XCTAssertGreaterThan(bubble.bounds.width, 0)
         XCTAssertGreaterThan(bubble.bounds.height, 0)
-        XCTAssertLessThanOrEqual(bubble.bounds.width, floor(width * Theme.Layout.bubbleFraction) + 1)
+        XCTAssertLessThanOrEqual(bubble.bounds.width, Theme.Layout.bubbleWidth(for: width) + 1)
         XCTAssertEqual(text.textContainer.size.width, text.bounds.width, accuracy: 1)
         XCTAssertLessThanOrEqual(ceil(manager.usedRect(for: text.textContainer).height), text.bounds.height + 1)
         XCTAssertFalse(status.isHidden)
@@ -110,5 +110,18 @@ final class MessageCellLayoutTests: XCTestCase {
         let legacy = try render(message, cell: cell, legacy: true)
         XCTAssertTrue(ticks.isHidden)
         XCTAssertGreaterThanOrEqual(legacy.status.frame.minY, try XCTUnwrap(legacy.lines.last).maxY - 1)
+    }
+
+    @MainActor func testTrailingNewlineAndChineseTextDoNotClipOrOverlapTimestamp() throws {
+        for width in [CGFloat(320), 430, 844] {
+            for content in ["最后一行\n", "第一行\n第二行\n\n", String(repeating: "把重要的事情先做好，再留一点时间休息。", count: 6)] {
+                let layout = try render(.assistant(content: content), width: width)
+                let manager = layout.text.layoutManager
+                if manager.extraLineFragmentTextContainer === layout.text.textContainer {
+                    XCTAssertLessThanOrEqual(manager.extraLineFragmentUsedRect.maxY, layout.text.bounds.height + 1)
+                }
+                XCTAssertEqual(layout.text.font?.pointSize, 16)
+            }
+        }
     }
 }

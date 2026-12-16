@@ -13,9 +13,9 @@ final class BubbleView: UIView {
         super.init(frame: frame)
         backgroundColor = .clear
         layer.addSublayer(shape)
-        shape.shadowOpacity = 0.07
-        shape.shadowOffset = CGSize(width: 0, height: 1)
-        shape.shadowRadius = 1
+        shape.shadowOpacity = Theme.Effect.bubbleShadow
+        shape.shadowOffset = CGSize(width: 0, height: Theme.Space.hairline)
+        shape.shadowRadius = Theme.Space.hairline
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -43,14 +43,14 @@ final class BubbleView: UIView {
         path.addArc(withCenter: CGPoint(x: width - top, y: top), radius: top,
                     startAngle: -.pi / 2, endAngle: 0, clockwise: true)
         if groupLast {
-            path.addLine(to: CGPoint(x: width, y: height - 14))
-            path.addCurve(to: CGPoint(x: width + 4, y: height - 1),
-                          controlPoint1: CGPoint(x: width, y: height - 6),
-                          controlPoint2: CGPoint(x: width + 1, y: height - 4))
-            path.addQuadCurve(to: CGPoint(x: width - 5, y: height - 2),
-                              controlPoint: CGPoint(x: width + 2, y: height + 1))
-            path.addQuadCurve(to: CGPoint(x: width - 12, y: height),
-                              controlPoint: CGPoint(x: width - 8, y: height))
+            let tail = Theme.Layout.Drawing.self
+            func point(_ offset: CGPoint) -> CGPoint { CGPoint(x: width + offset.x, y: height + offset.y) }
+            path.addLine(to: CGPoint(x: width, y: height - tail.tailStart))
+            path.addCurve(to: point(tail.tailTip), controlPoint1: point(tail.tailControl1),
+                          controlPoint2: point(tail.tailControl2))
+            path.addQuadCurve(to: point(tail.tailInner), controlPoint: point(tail.tailInnerControl))
+            path.addQuadCurve(to: CGPoint(x: width - tail.tailEnd, y: height),
+                              controlPoint: CGPoint(x: width - tail.tailEndControl, y: height))
         } else {
             path.addLine(to: CGPoint(x: width, y: height - small))
             path.addArc(withCenter: CGPoint(x: width - small, y: height - small), radius: small,
@@ -83,7 +83,7 @@ final class TicksView: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override var intrinsicContentSize: CGSize { CGSize(width: 16, height: 11) }
+    override var intrinsicContentSize: CGSize { Theme.Layout.ticksSize }
 
     override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)
@@ -91,6 +91,11 @@ final class TicksView: UIView {
     }
 
     override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+        context.scaleBy(x: bounds.width / Theme.Layout.Drawing.ticksCanvas.width,
+                        y: bounds.height / Theme.Layout.Drawing.ticksCanvas.height)
         color.setStroke()
         let path = UIBezierPath()
         path.lineWidth = 1.6
@@ -155,7 +160,7 @@ final class MessageCell: UITableViewCell {
         bubbleLeading = bubble.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: edge)
         bubbleTrailing = bubble.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -edge)
         bubbleTop = bubble.topAnchor.constraint(equalTo: contentView.topAnchor)
-        bubbleWidth = bubble.widthAnchor.constraint(equalToConstant: 100)
+        bubbleWidth = bubble.widthAnchor.constraint(equalToConstant: Theme.Layout.bubbleMinimumWidth)
         let bottom = bubble.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
         bottom.priority = UILayoutPriority(999)
         NSLayoutConstraint.activate([
@@ -163,7 +168,7 @@ final class MessageCell: UITableViewCell {
         ])
 
         mediaStack.axis = .vertical
-        mediaStack.spacing = 4
+        mediaStack.spacing = Theme.Space.xs
         bubble.addSubview(mediaStack)
         mediaStack.translatesAutoresizingMaskIntoConstraints = false
 
@@ -173,7 +178,7 @@ final class MessageCell: UITableViewCell {
         textView.textContainerInset = .zero
         textView.textContainer.lineFragmentPadding = 0
         textView.textContainer.widthTracksTextView = false
-        textView.font = Theme.Font.body
+        textView.font = Theme.Font.message
         textView.textColor = Theme.text
         textView.linkTextAttributes = [
             .foregroundColor: Theme.accent,
@@ -185,24 +190,24 @@ final class MessageCell: UITableViewCell {
 
         metaLabel.font = Theme.Font.timestamp
         status.alignment = .center
-        status.spacing = 3
+        status.spacing = Theme.Space.xxs
         status.isUserInteractionEnabled = false
         status.isLayoutMarginsRelativeArrangement = true
         status.insetsLayoutMarginsFromSafeArea = false
-        Theme.round(status, radius: 9)
+        Theme.round(status, radius: Theme.Radius.small)
         bubble.addSubview(status)
         status.translatesAutoresizingMaskIntoConstraints = false
 
         alertButton.setImage(UIImage(systemName: "exclamationmark.circle.fill", withConfiguration:
-            UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)), for: .normal)
+            UIImage.SymbolConfiguration(pointSize: Theme.Icon.attachment, weight: .semibold)), for: .normal)
         alertButton.tintColor = Theme.danger
         alertButton.accessibilityLabel = "发送未确认，点按处理"
         alertButton.addAction(UIAction { [weak self] _ in self?.onAlert?() }, for: .touchUpInside)
         contentView.addSubview(alertButton)
         alertButton.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            alertButton.widthAnchor.constraint(equalToConstant: 36),
-            alertButton.heightAnchor.constraint(equalToConstant: 36),
+            alertButton.widthAnchor.constraint(equalToConstant: Theme.Layout.touchTarget),
+            alertButton.heightAnchor.constraint(equalToConstant: Theme.Layout.touchTarget),
             alertButton.trailingAnchor.constraint(equalTo: bubble.leadingAnchor),
             alertButton.bottomAnchor.constraint(equalTo: bubble.bottomAnchor),
         ])
@@ -214,13 +219,13 @@ final class MessageCell: UITableViewCell {
         textHeight = textView.heightAnchor.constraint(equalToConstant: 0)
         textBottom = textView.bottomAnchor.constraint(equalTo: bubble.bottomAnchor)
         NSLayoutConstraint.activate([
-            mediaStack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 4),
-            mediaStack.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -4),
+            mediaStack.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: Theme.Space.xs),
+            mediaStack.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -Theme.Space.xs),
             mediaTop, textTop, textHeight, textBottom,
             textView.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: padding.left),
             textView.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -padding.right),
-            status.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -10),
-            status.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -6),
+            status.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -Theme.Layout.statusTrailing),
+            status.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -Theme.Layout.statusBottom),
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -254,7 +259,7 @@ final class MessageCell: UITableViewCell {
 
         mediaStack.isHidden = message.media.isEmpty
         noMedia.isActive = mediaStack.isHidden
-        mediaTop.constant = mediaStack.isHidden ? 0 : 4
+        mediaTop.constant = mediaStack.isHidden ? 0 : Theme.Space.xs
         let mediaOnly = !message.media.isEmpty && message.content.isEmpty
         let photoStatus = mediaOnly && message.media.last?.kind == "image"
         textTop.constant = mediaOnly ? 0 : Theme.Layout.bubblePadding.top
@@ -268,7 +273,8 @@ final class MessageCell: UITableViewCell {
         metaLabel.textColor = photoStatus ? .white : (outgoing ? Theme.metaOut : Theme.metaIn)
         ticks.color = photoStatus ? .white : Theme.metaOut
         status.backgroundColor = photoStatus ? Theme.photoMetaBg : .clear
-        status.layoutMargins = photoStatus ? UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6) : .zero
+        status.layoutMargins = photoStatus ? UIEdgeInsets(top: Theme.Space.xxs, left: Theme.Space.small,
+            bottom: Theme.Space.xxs, right: Theme.Space.small) : .zero
         if outgoing && !legacy {
             switch message.effectiveState {
             case .pending: ticks.kind = .clock
@@ -289,7 +295,8 @@ final class MessageCell: UITableViewCell {
                 let file = UIStackView(arrangedSubviews: [item])
                 file.isLayoutMarginsRelativeArrangement = true
                 let inset = mediaOnly && index == message.media.count - 1 ? statusSpace.width : 0
-                file.layoutMargins = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8 + inset)
+                file.layoutMargins = UIEdgeInsets(top: Theme.Space.xs, left: Theme.Space.medium,
+                    bottom: Theme.Space.xs, right: Theme.Space.medium + inset)
                 mediaStack.addArrangedSubview(file)
             }
         }
@@ -302,7 +309,7 @@ final class MessageCell: UITableViewCell {
     private var statusSpace: CGSize {
         guard !status.isHidden else { return .zero }
         let size = status.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        return CGSize(width: ceil(size.width) + 8, height: ceil(size.height))
+        return CGSize(width: ceil(size.width) + Theme.Layout.statusGap, height: ceil(size.height))
     }
 
     override func systemLayoutSizeFitting(_ targetSize: CGSize,
@@ -324,13 +331,13 @@ final class MessageCell: UITableViewCell {
         guard width > 0, width != measuredWidth else { return }
         measuredWidth = width
         let padding = Theme.Layout.bubblePadding.left + Theme.Layout.bubblePadding.right
-        let limit = floor(width * Theme.Layout.bubbleFraction)
-        let minimum = mediaStack.isHidden ? 44 : min(248, limit)
+        let limit = Theme.Layout.bubbleWidth(for: width)
+        let minimum = mediaStack.isHidden ? Theme.Layout.bubbleMinimumWidth : min(Theme.Layout.mediaWidth, limit)
         let reserve = statusSpace
         guard !textView.isHidden else {
             bubbleWidth.constant = max(minimum, reserve.width + padding)
-            textHeight.constant = mediaStack.isHidden ? ceil(Theme.Font.body.lineHeight) : 0
-            textBottom.constant = mediaStack.isHidden ? -Theme.Layout.bubblePadding.bottom : -4
+            textHeight.constant = mediaStack.isHidden ? ceil(Theme.Font.message.lineHeight) : 0
+            textBottom.constant = mediaStack.isHidden ? -Theme.Layout.bubblePadding.bottom : -Theme.Space.xs
             return
         }
 
@@ -375,8 +382,13 @@ final class MessageCell: UITableViewCell {
         let needsStatusRow = reserve.height > 0
             && (finalMetrics.hasRTL || finalMetrics.trailingEnd + reserve.width > bodyWidth)
         bubbleWidth.constant = bodyWidth + padding
-        textHeight.constant = ceil(manager.usedRect(for: container).height)
-        textBottom.constant = -Theme.Layout.bubblePadding.bottom - (needsStatusRow ? reserve.height : 0)
+        let used = manager.usedRect(for: container)
+        let statusRow = needsStatusRow ? reserve.height : 0
+        let minimumTextHeight = Theme.Layout.bubbleMinimumHeight
+            - Theme.Layout.bubblePadding.top - Theme.Layout.bubblePadding.bottom - statusRow
+        textHeight.constant = ceil(max(minimumTextHeight, max(used.maxY,
+            manager.extraLineFragmentTextContainer === container ? manager.extraLineFragmentUsedRect.maxY : 0)))
+        textBottom.constant = -Theme.Layout.bubblePadding.bottom - statusRow
     }
 
     private func makeMediaView(_ media: MediaAttachment, cookieHeader: String?) -> UIView {
@@ -386,7 +398,7 @@ final class MessageCell: UITableViewCell {
             imageView.clipsToBounds = true
             Theme.round(imageView)
             imageView.backgroundColor = Theme.field
-            imageView.heightAnchor.constraint(equalToConstant: 200).isActive = true
+            imageView.heightAnchor.constraint(equalToConstant: Theme.Layout.mediaHeight).isActive = true
             imageView.accessibilityLabel = "附件"
             ImageLoader.shared.load(urlString: media.url, cookieHeader: cookieHeader) { image in
                 imageView.image = image
@@ -396,18 +408,18 @@ final class MessageCell: UITableViewCell {
         if media.url.hasPrefix("https://") {
             let row = UIStackView()
             row.axis = .horizontal
-            row.spacing = 10
+            row.spacing = Theme.Space.medium
             row.alignment = .center
             let circle = UILabel()
             circle.text = Format.fileExtLabel(media.name ?? media.url)
-            circle.font = .systemFont(ofSize: 11, weight: .semibold)
+            circle.font = Theme.Font.timestamp
             circle.textColor = .white
             circle.textAlignment = .center
             circle.backgroundColor = Theme.accent
-            circle.layer.cornerRadius = 22
+            circle.layer.cornerRadius = Theme.Layout.fileIcon / 2
             circle.clipsToBounds = true
-            circle.widthAnchor.constraint(equalToConstant: 44).isActive = true
-            circle.heightAnchor.constraint(equalToConstant: 44).isActive = true
+            circle.widthAnchor.constraint(equalToConstant: Theme.Layout.fileIcon).isActive = true
+            circle.heightAnchor.constraint(equalTo: circle.widthAnchor).isActive = true
             let labels = UIStackView()
             labels.axis = .vertical
             let name = UILabel()
@@ -442,9 +454,12 @@ final class MessageCell: UITableViewCell {
     }
 
     static func attributedText(_ content: String, highlight: String?) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 0 // Telegram text uses the font's native line metrics.
         let base: [NSAttributedString.Key: Any] = [
-            .font: Theme.Font.body,
+            .font: Theme.Font.message,
             .foregroundColor: Theme.text,
+            .paragraphStyle: paragraph,
         ]
         let result = NSMutableAttributedString(string: content, attributes: base)
         if let highlight, !highlight.isEmpty {
