@@ -195,6 +195,44 @@ final class HarkStackUITests: XCTestCase {
         }
     }
 
+    func testLongHistoryComposerGrowthKeepsLatestMessageVisible() {
+        for dark in [false, true] {
+            let style = dark ? "dark" : "light"
+            launch(accounts: true, dark: dark, fixtures: ["--fixture-long-history"])
+            tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
+            let table = app.tables["chat.messages"]
+            let latest = element("message.text.fixture-assistant")
+            XCTAssertTrue(latest.waitForExistence(timeout: 15))
+            let input = app.textViews["chat.input"]
+            tap(input)
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            let atBottom = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                latest.isHittable && latest.frame.minY >= table.frame.minY - 1
+                    && latest.frame.maxY <= table.frame.maxY + 1
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [atBottom], timeout: 5), .completed)
+            let originalMessageHeight = latest.frame.height
+            let singleLineHeight = input.frame.height
+            input.typeText("First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line")
+            let expanded = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                input.frame.height > singleLineHeight && (input.value as? String) ==
+                    "First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line"
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed)
+            let latestVisible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                latest.isHittable && latest.frame.minY >= table.frame.minY - 1
+                    && latest.frame.maxY <= table.frame.maxY + 1
+            }, object: nil)
+            let visibility = XCTWaiter.wait(for: [latestVisible], timeout: 5)
+            capture("chat-multiline-\(style)")
+            XCTAssertEqual(visibility, .completed, "Growing the composer must keep the latest message above it")
+            XCTAssertEqual(latest.frame.height, originalMessageHeight, accuracy: 1)
+            XCTAssertLessThanOrEqual(input.frame.height, 132)
+            XCTAssertLessThanOrEqual(table.frame.maxY, element("chat.composer").frame.minY)
+            XCTAssertLessThanOrEqual(input.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
+        }
+    }
+
     func testGeneratingStopAndSyncFailureLayout() {
         for dark in [false, true] {
             let style = dark ? "dark" : "light"

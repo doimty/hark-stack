@@ -298,9 +298,23 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 恢复提交 `509b4ddd8690950c3515b7b2c77d43c858b0f514` 已核对预览直接父 `6104000` 后普通 SSH 快进推送，推后 SHA 一致。[CI 49915269202](https://github.com/doimty/hark-stack/actions/runs/49915269202) 的单测 `153839153607` 再次成功：下载产物 `17054305517`，230,263 字节、SHA256 `74a71b734fa382018375cd5c35381f3559e40e0aca8d9dfec01f8bea8be6d160` 一致，日志为 95 tests / 0 failures，导航几何回归全部保留并通过。22:20 UTC REST 和页面交叉确认 run completed/failure、attempt 1；UI `153842789055` 在 22:19:15 UTC cancelled、`runner_id=0`、steps 为空，注释明确 hosted runner 多次分配失败/internal server error/macOS arm64 容量不足；IPA `153853218766` skipped，无截图/IPA。仅追加本次终态记录恢复完整预览，不改代码或 workflow、不推 main。证据保存在仓库外 `/home/hatch/.cache/hark-ci-evidence/49915269202/`。额外记录待验收点：现有回归证明 transcript 与 composer 边界不相交，但尚未证明多行输入增长/附件条出现后末条消息完整可见；不能用该几何断言代替截图或真实布局滚动验证。图片工具占位问题与真机未验状态仍未解决。
 
+## 2026-12-16 · 32 页完整预览通过与多行输入验收补充
+
+恢复提交 `99898955c99186b4b4f12d6fbbacbf97d2ac5a57` 已核对预览直接父 `509b4dd` 后经 deploy key SSH 443 普通快进推送，推后完整 SHA 一致。[CI 49919698187](https://github.com/doimty/hark-stack/actions/runs/49919698187) 于 22:36 UTC 前三个 job 全部成功、attempt 1：单测 `153854713417`、UI `153858027501`、设备 IPA `153863239931`。本轮 UI 和设备 job 均实际取得 runner，未重复触发。
+
+- 单测 artifact `17055860522` 已下载，230,957 字节、SHA256 `f330d389653a48d7bfad746f78ec67db3e2a847e509bad3e9125d770039422db` 与 GitHub 一致；日志为 95 tests / 0 failures，导航宽度及全部几何断言通过。
+- UI artifact `17057090708` 已下载，41,776,325 字节、SHA256 `30eeee4eb038af1fd0d8ae38663478ca89013c8449d7d1b76e7808170d094b6b` 一致；日志为 3 tests / 0 failures。用该提交原始 gate 重新验证 32 命名页面 / 36 PNG，每页恰有一份 PNG 和对应 hierarchy，均为 iPhone 16 Pro Max Simulator。短/长标题浅深四页的实际 title frame 均为 184×44pt，右侧搜索/头像为 44pt 触控区；同步失败横幅实际高 44，table 从横幅下方开始；生成中停止槽为 44×45pt。原图、配套索引和图集保存在仓库外 `/home/hatch/.cache/hark-ci-evidence/49919698187/`。
+- 设备 artifact `17055582088` 已下载，769,547 字节、SHA256 `bc4486875d563a960b697f037bcac81080f2773c882df0d09f5794ceb9641948` 一致，内含 `hark-ios15-unsigned.ipa`；独立读取 Info.plist MinimumOSVersion=15.0、Mach-O arm64 / LC_BUILD_VERSION iOS minos=15.0.0。CI 设备下限检查及上传成功。这是构建验证，不是 iOS 15.1.1 真机验收。
+
+重新打开当前实际聊天原始 PNG，图片工具仍只返回占位，没有得到可辨认像素，实际逐张目视核对未完成；不以 hierarchy 或 CI 绿替代，main 继续保持 `4bb870d`。
+
+本轮只补底栏反馈的一项验收缺口。现有四条消息夹具和几何回归只能证明 table 与 composer 边界不相交，不能证明长记录下输入栏增长后的末条消息仍可见。新增 Debug Simulator 的长记录 fixture（既有消息前追加 24 条），XCUITest 在浅/深色下真实点入会话、呼出键盘、输入六行草稿，等待真实输入栏增长，检查末条文本完整处于 table 可视范围、文本高度未被裁剪、输入栏不超过 132pt 且在键盘上方；新增两张 `chat-multiline-light/dark` 截图及 hierarchy，保留原 32 页，将下一轮门槛扩为 34 页。不预先改变生产滚动行为；实际失败时从日志/截图确定原因再修复。runner、超时、执行顺序不改，workflow 仅修改截图数量说明。
+
+本地 `git diff --check`、截图 gate Python 语法、工作流 YAML 和所有 run 步骤 shell 语法检查通过。Linux 无 Swift/Xcode，新增 Swift/UI 回归尚未执行；待本次预览提交的独立 CI，不能把旧轮成功当作新增回归通过。未提交或删除两份 quick 文件，未做真机验收。
+
 ## 待办顺序
 
-1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：原 30 图预览已由 `1d24199` / CI 49891688663 完整通过；`6104000` / CI 49911212542 的 95 项单测已全部通过，UI runner 容量取消已取证，仅恢复完整预览 CI。下一轮独立验证 32 张命名截图与 IPA，并逐张目视，最后快进 main 等完整 CI。图片查看工具仍返回占位，实际目视未完成。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
+1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：`9989895` / CI 49919698187 的 95 项单测、32 页 UI 及 IPA 全部通过，artifact 已下载核对。下一轮验证长记录多行输入和 34 页门槛；实际失败读取证据修复，然后逐张目视、最后快进 main 等完整 CI。图片查看工具仍返回占位，实际目视未完成。CI 观察超时或暂时查不到不是运行失败，不因此另开运行。
 2. UI 整改完整交付前，OAuth 429 溢出、Rust Cookie 边界、照片解码内存和其它稳定性自进化全部暂缓。
 3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。

@@ -71,7 +71,7 @@ jobs:
       - name: Generate project
         working-directory: ios
         run: xcodegen generate
-      - name: Tap login, chat, stop, failure banner and attachments (32 screens)
+      - name: Tap login, chat, stop, failure banner and attachments (34 screens)
         run: bash scripts/run-ios-ui-tests.sh
       - name: Upload UI screenshots and test results (also on failure)
         if: always()

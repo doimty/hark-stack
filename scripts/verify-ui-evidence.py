@@ -38,7 +38,7 @@ required = [
 required += [f"{screen}-{style}" for style in ["light", "dark"] for screen in [
     "accounts", "accounts-scrolled", "chat-bubbles", "chat-input-keyboard-send",
     "chat-sent", "attachments-grid", "account-info", "chat-generating-stop",
-    "chat-stopped", "chat-sync-failure", "chat-sync-dismissed", "chat-title-long",
+    "chat-stopped", "chat-sync-failure", "chat-sync-dismissed", "chat-title-long", "chat-multiline",
 ]]
 screens = {}
 for name in required:

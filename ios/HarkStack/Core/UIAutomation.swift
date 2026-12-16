@@ -19,18 +19,29 @@ enum UIAutomation {
     static let failsSync = ProcessInfo.processInfo.arguments.contains("--fixture-sync-failure")
     private static let today = UInt64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
         + UInt64((9 * 3600 + 41 * 60) * 1000)
-    static let initialMessages: [ChatMessage] = [
-        ChatMessage(role: "user", content: "Hello Hark", createdAtMs: today - 86_400_000,
-                    media: [], clientId: "fixture-user", state: .synced, serverId: "fixture-user", retryText: "Hello Hark"),
-        ChatMessage(role: "assistant", content: "欢迎使用 Hark Stack。",
-                    createdAtMs: today - 86_399_000, media: [], clientId: nil, state: .synced,
-                    serverId: "fixture-welcome", retryText: nil),
-        ChatMessage(role: "user", content: "帮我整理今天的计划，先处理重要的事。", createdAtMs: today,
-                    media: [], clientId: "fixture-plan", state: .synced, serverId: "fixture-plan", retryText: nil),
-        ChatMessage(role: "assistant", content: "可以。先选出今天最重要的三件事，再安排时间。\n每完成一项，就留一点空隙休息。\nKeep it simple, one step at a time.",
-                    createdAtMs: today + 1_000, media: [], clientId: nil, state: .synced,
-                    serverId: "fixture-assistant", retryText: nil),
-    ]
+    static let initialMessages: [ChatMessage] = {
+        let recent = [
+            ChatMessage(role: "user", content: "Hello Hark", createdAtMs: today - 86_400_000,
+                        media: [], clientId: "fixture-user", state: .synced, serverId: "fixture-user", retryText: "Hello Hark"),
+            ChatMessage(role: "assistant", content: "欢迎使用 Hark Stack。",
+                        createdAtMs: today - 86_399_000, media: [], clientId: nil, state: .synced,
+                        serverId: "fixture-welcome", retryText: nil),
+            ChatMessage(role: "user", content: "帮我整理今天的计划，先处理重要的事。", createdAtMs: today,
+                        media: [], clientId: "fixture-plan", state: .synced, serverId: "fixture-plan", retryText: nil),
+            ChatMessage(role: "assistant", content: "可以。先选出今天最重要的三件事，再安排时间。\n每完成一项，就留一点空隙休息。\nKeep it simple, one step at a time.",
+                        createdAtMs: today + 1_000, media: [], clientId: nil, state: .synced,
+                        serverId: "fixture-assistant", retryText: nil),
+        ]
+        guard ProcessInfo.processInfo.arguments.contains("--fixture-long-history") else { return recent }
+        let history = (0..<24).map { index in
+            ChatMessage(role: index.isMultiple(of: 2) ? "user" : "assistant",
+                        content: "Earlier message \(index + 1). Keep enough conversation history to fill the transcript.",
+                        createdAtMs: today - 86_400_000 - UInt64((24 - index) * 60_000),
+                        media: [], clientId: nil, state: .synced,
+                        serverId: "fixture-history-\(index)", retryText: nil)
+        }
+        return history + recent
+    }()
 
     static func makeStore() -> AccountStore {
         let directory = FileManager.default.temporaryDirectory
