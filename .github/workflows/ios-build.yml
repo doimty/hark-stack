@@ -33,6 +33,7 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
+          mkdir -p build/unit-evidence
           SIM=$(xcrun simctl list devices available | grep -E 'iPhone' | head -n1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
           echo "Simulator: $SIM"
           # Simulator runtime (iOS 18) no longer ships libswiftWebKit.dylib,
@@ -41,9 +42,18 @@ jobs:
           # is gated by the minos checks in the ios job.
           xcodebuild -project HarkStack.xcodeproj -scheme HarkStack \
             -destination "platform=iOS Simulator,id=$SIM" \
+            -resultBundlePath "$PWD/build/unit-evidence/HarkStackTests.xcresult" \
             CODE_SIGNING_ALLOWED=NO \
             IPHONEOS_DEPLOYMENT_TARGET=17.0 \
-            test
+            test 2>&1 | tee build/unit-evidence/xcodebuild.log
+      - name: Upload unit test logs and results (also on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hark-unit-test-evidence
+          path: ios/build/unit-evidence/
+          if-no-files-found: error
+          retention-days: 14
 
   ui:
     name: Simulator UI taps and screenshots

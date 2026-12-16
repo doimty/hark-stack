@@ -262,9 +262,17 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 验证：`git diff --check`、Python/shell 语法通过；确认 32 图清单唯一且完整保留原 30 页，仅增长标题浅/深两页。Linux 无 Xcode，新增 Swift/UI 回归尚未执行；待本提交的完整预览 CI、截图原图和 IPA。11 个 UI 文件的提交前恢复补丁 `/home/hatch/.cache/hark-ui-preview-wip-title-reference-settings.patch`（41,999 字节，SHA256 `9a06089dd4f5cebadf8a71aab8e82377efa0eaa9e0aabd0705e03cff3054c656`），旧补丁和两份 quick 文件均保留。提交后仍须核对远端直接父，再经 deploy key SSH 非强制快进推预览；完整 CI 通过及实际逐张视觉合格后才快进 main，并等待 main 独立 CI。
 
+## 2026-12-16 · 标题修复首轮实际失败与单测取证
+
+标题 fitting-size 提交 `d7ea069460901c3862184042688bb3768e6877f0` 已核对预览直接父为 `1d24199`、main 为 `4bb870d` 后，经 deploy key SSH 普通快进推预览，推后 SHA 一致。[CI 49900701686](https://github.com/doimty/hark-stack/actions/runs/49900701686) 于 21:04 UTC 确认终态：单测 `153786548854` 实际取得 runner，checkout、xcodegen 安装及项目生成成功；Simulator 测试步骤从 20:50:44 执行至 21:03:26 UTC，以 exit code 65 失败。UI `153799686086`、IPA `153799686230` skipped，artifacts 为空。这不是 runner 排队取消，不做 docs-only 容量重试，不把上轮 30 图成功套用到新增 Swift/32 图。
+
+公开 job/check 页面和步骤状态已保存于仓库外 `/home/hatch/.cache/hark-ci-evidence/49900701686/`。页面只有 exit 65，详细步骤日志接口返回 404；未登录 REST API 此时限流至 21:30 UTC，尚未获得具体断言或崩溃证据。本轮唯一改动为补足单测取证：原 `xcodebuild test` 保留相同 simulator、部署目标与测试集合，增加显式 xcresult 路径及合并 stdout/stderr 的日志，测试步骤仍用 `set -euo pipefail` 保留失败状态；增加 `always()` 上传 `hark-unit-test-evidence`，成功或失败均可下载日志和原始结果后定位。runner、超时、三 job 依赖及 32 页截图门槛不变。先从下一轮真实证据修失败，再继续 UI/IPA 和视觉验收，不凭 exit 65 猜测修改布局。
+
+本地 `git diff --check`、工作流 YAML 解析及内嵌 shell 语法检查通过；Linux 无 Xcode，本轮取证路径须由预览 CI 实际验证。图片查看仍未呈现可辨认像素，逐张视觉验收未完成，main 仍为 `4bb870d`；iOS 15.1.1 真机未验。两个未跟踪 quick 文件保留。本轮提交后继续核对远端直接父、普通快进推预览并观察同一新 run。
+
 ## 待办顺序
 
-1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：原 30 图预览已由 `1d24199` / CI 49891688663 完整通过，继续独立验证导航标题 fitting size 的 32 张命名截图并逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
+1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：原 30 图预览已由 `1d24199` / CI 49891688663 完整通过；新增标题修复 `d7ea069` 的 CI 49900701686 单测实际 exit 65，先补下载取证并修具体失败，再独立验证 32 张命名截图并逐张目视，最后快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
 2. UI 整改完整交付前，OAuth 429 溢出、Rust Cookie 边界、照片解码内存和其它稳定性自进化全部暂缓。
 3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
