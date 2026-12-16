@@ -241,6 +241,8 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 第八次预览容量取消：`1be3ffb63a1fc3cb456686d11ddbc04634b525dc` 已核对预览直接父为 `dbba214` 后普通 SSH 快进推送，远端 main 仍 `4bb870d`。[CI 49871341377](https://github.com/doimty/hark-stack/actions/runs/49871341377) 于 18:40 UTC 经 REST 与 Actions 页面交叉确认 completed/failure、attempt 1：单测 `153682054013` 于 18:39:18 UTC cancelled、`runner_id=0`、steps 为空，注释明确 hosted runner 多次分配失败/internal server error/macOS arm64 容量不足；UI `153693199896`、IPA `153693201943` skipped，artifacts 为空。仅记录本次终态再次恢复预览，不改 runner、不降低门槛，也不把查询超时当失败。本地长标题回归已补真实点击搜索/取消、头像进入信息页/返回，仍未提交或编译执行；10 个 UI 文件另存 `/home/hatch/.cache/hark-ui-preview-wip-title-controls.patch`（39,599 字节，SHA256 `d1ee1d9508e87e816fef9089ccbfe6b6fefd4faf855680689307993d91fa3410`），旧补丁继续保留。
 
+第九次预览容量取消：docs-only 提交 `372588892041b7474bb8e7c1862ea62806ae1087` 已核对直接父 `1be3ffb` 后经 deploy key SSH 普通快进推预览，推后 SHA 一致，main 仍为 `4bb870d`。[CI 49874922353](https://github.com/doimty/hark-stack/actions/runs/49874922353) 于 18:57 UTC 经 REST 与页面交叉确认 completed/failure、attempt 1：单测 `153694833141` 在 18:56:32 UTC cancelled，`runner_id=0`、steps 为空，注释为 hosted runner 多次分配失败/internal server error/macOS arm64 容量不足；UI `153705898391`、IPA `153705898710` skipped，artifacts 为空。未执行测试或构建，仅记录终态恢复完整预览；不更改 runner/workflow，不把短暂查询超时当重触发理由。未提交 UI 修复及两份 quick 文件继续保留，新 UI 尚未获得完整截图验收，不放行 main，未做 iOS 15.1.1 真机验证。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
