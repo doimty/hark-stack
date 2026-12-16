@@ -1,6 +1,7 @@
-# Hark 叠号 · hark-stack
+# Stack
 
-Hark 专用的 iOS 多账号客户端：在多个 Hark 账号之间切换，查看每日 / 每月额度，原生收发对话。
+> **Unofficial third-party client for personal use only.** This project is not affiliated with, endorsed by, or sponsored by Hark. All trademarks, service marks, and product names belong to their respective owners. Use at your own risk; you are responsible for complying with the terms of service of any service you access through this client.
+
 面向 **iOS 15.0+**，以 **iPhone 13 Pro Max / iOS 15.1.1（19B81）** 为实测目标。
 
 > 状态：**WIP**。前端构建与 Safari 15 兼容检查已通过；Rust、Swift 尚未编译，未做真机验证。
