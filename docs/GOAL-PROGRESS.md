@@ -225,6 +225,10 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 第三次预览容量取消：docs-only 提交 `7575f92dbb84054e45a09c0f234b204566f1d604` 已核对预览直接父提交为 `a668f69` 后普通 SSH 快进推送，main 仍 `4bb870d`。[CI 49847633321](https://github.com/doimty/hark-stack/actions/runs/49847633321) 于 16:49 UTC 后终态：测试 `153597857784` cancelled、无 steps，注释为 hosted runner 多次分配失败/internal server error/macOS arm64 容量不足，UI `153609655221`、IPA `153609655308` skipped，产物为空。期间本地观察进程退出 143，已复查远端仍排队后继续观察原 run，没有把观察进程退出当 CI 失败。依授权仅记录终态再触发预览；本地未提交 UI 补充修复已保存于工作区，另存无凭据恢复补丁 `/home/hatch/.cache/hark-ui-preview-wip.patch`（SHA256 `50ef02617e8bf812636715922b7d60af6d7ca8a689659d0cc4880119611c3938`），包含标题真实 fitting size、紧凑导航栏 32/28 高度、导航布局回归、遗漏 token 及逐截图 hierarchy。该补充尚未编译/截图验收，不混入 docs-only 恢复，主线继续等待预览证据。
 
+第四次预览容量取消：第三次取消记录已提交为 `95ce1df13d0b8023a9e3e5862e13d743dd315dc0`，核对预览远端为直接父 `7575f92`、main 为 `4bb870d` 后，经 deploy key SSH 普通快进推预览，推后 SHA 一致。由提交 checks 页找到并绑定 [CI 49853682378](https://github.com/doimty/hark-stack/actions/runs/49853682378)；17:10 UTC 左右环境再次重启，`/tmp` 工具丢失，已从持久无凭据副本恢复并继续观察同一 run，未重复触发。17:17 UTC 后确认测试 `153619561645` cancelled、无 steps，注释为 hosted runner 分配失败/internal server error/macOS arm64 容量不足；UI `153631339029`、IPA `153631338933` skipped，产物为空。依授权仅追加文档记录再次恢复预览，不修改工作流，不声称新测试执行成功。
+
+本地补充自查：标题 fitting-size 修复及回归保留；另补紧凑返回按钮背景 28pt（竖屏 40pt）、随颜色 trait 重新解析，并把回归的 trait override 从聊天子页移到整个导航控制器的父容器，覆盖 regular→compact→regular 和短/长标题。这样导航栏和内容使用相同 size class，避免仅子页 compact 的伪横屏条件。`git diff --check` 通过，Linux 没有 Xcode，尚未编译/运行。7 个 UI/规范文件另存 `/home/hatch/.cache/hark-ui-preview-wip-compact.patch`（30,009 字节，SHA256 `da1e19c5d1dcf05ccacfc05bcadb42949d885e3c5ca352a69579116822b30ef6`）；旧补丁保留。本地图片查看仍只返回占位，无法确认逐张视觉合格，主线继续等待预览证据与实际目视。
+
 ## 待办顺序
 
 1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：先预览分支 Actions / 30 张命名截图 / 逐张目视，再快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
