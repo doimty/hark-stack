@@ -34,6 +34,10 @@ final class ChatScaleLayoutTests: XCTestCase {
         root.navigationItem.backButtonDisplayMode = .minimal
         let navigation = UINavigationController(rootViewController: root)
         let chat = ChatViewController(store: AccountStore(directory: directory), accountId: UUID().uuidString)
+        // An off-screen navigation push and assigning a window root do not
+        // synchronously load the chat. Build its production navigation item
+        // before inspecting it, then let the real container lay it out.
+        chat.loadViewIfNeeded()
         navigation.pushViewController(chat, animated: false)
         let host = UIViewController()
         host.addChild(navigation)
@@ -45,6 +49,10 @@ final class ChatScaleLayoutTests: XCTestCase {
         window.rootViewController = host
         window.isHidden = false
         defer { window.isHidden = true }
+        window.setNeedsLayout()
+        window.layoutIfNeeded()
+        host.view.layoutIfNeeded()
+        navigation.view.layoutIfNeeded()
         let title = try XCTUnwrap(chat.navigationItem.titleView as? NavigationTitleButton)
         let glass = try XCTUnwrap(title.subviews.compactMap { $0 as? GlassSurfaceView }.first)
         let titleStack = try XCTUnwrap(title.subviews.compactMap { $0 as? UIStackView }.first)
