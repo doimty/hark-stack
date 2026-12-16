@@ -286,9 +286,19 @@ Yahel 22:11 CST 真机反馈更新最高优先级：当前 CI 收尾后暂停 OA
 
 本轮只修生产标题宽度：在既有高度约束旁增加明确宽度约束，初值使用 `Theme.Layout.Navigation.titleWidth`，每次布局与按钮首选宽度一起更新为现有可用空间计算结果；不增加一次性尺寸、不强写 frame、不放松任何测试断言。窄屏仍按 96…184pt 收缩，compact 仍首选 120pt；长文字由既有截断策略留在胶囊内。Token 表同步说明实际约束。`git diff --check` 通过；Linux 无 Xcode，需新一轮全部单测、32 页 UI/截图产物及 IPA 后再形成验收结论。逐张视觉核对仍未完成，新 UI 不放行 main；未做 iOS 15.1.1 真机验收。
 
+## 2026-12-16 · 导航宽度回归通过，UI runner 容量取消后恢复
+
+宽度约束提交 `6104000d57af6cfd76f78eb8426832e9b5775b0d` 已推预览，21:44 UTC 通过 deploy key SSH 443 再次核对本地与远端 `feat/ui-scale-preview` 完整 SHA 一致；远端 main 仍为 `4bb870db27c51f2ca7acbad0f0475eea64551d64`。继续观察原 [CI 49911212542](https://github.com/doimty/hark-stack/actions/runs/49911212542)，没有因换机、恢复或排队时长另开运行。
+
+单测 job `153824632643` 已成功；证据产物 `17052286463` 已下载，230,880 字节、ZIP SHA256 `a291122a280f833e2e549804b63471f3d3d1866e30a2b82ee00d63d6415136cf` 与 GitHub 一致。完整日志明确为 95 tests / 0 failures，`testNativeNavigationKeepsTitleHitAreaAndGlassSize` 通过，包括窄屏、长标题及 regular→compact→regular 的原有全部断言；另外两项停止/发送圆盘、输入栏与横幅几何回归也通过。原始 ZIP、日志及独立摘要保存在仓库外 `/home/hatch/.cache/hark-ci-evidence/49911212542/`。
+
+21:48 UTC REST 与公开 Actions 页面交叉核对时，UI job `153827128088` 仍为 queued、无已执行步骤，IPA 等待其结果；这不是终态取消，不触发新 CI。32 页 XCUITest、截图导出及设备 IPA 仍待验证。重新尝试直接查看历史参考 JPEG、原始模拟器 PNG 及 430px 复核缩略图，图片工具均只返回占位，未得到可辨认图像；因此不能形成实际逐张视觉验收结论，不以几何/像素测量或测试绿替代，不放行 main。未执行 iOS 15.1.1 真机验收，两份 quick 文件保留。
+
+21:57 UTC 终态复核：run completed/failure、attempt 1；UI job 在 21:56:46 UTC cancelled、`runner_id=0`、runner 名为空、steps 为空，公开 job 注释明确 hosted runner 多次分配失败/internal server error/macOS arm64 容量不足。IPA `153837673210` skipped；只有已核对的单测 artifact，没有新截图/IPA。单元测试实际成功和 UI 未执行分别记录，不把这轮称为完整预览通过。依既有授权仅提交本次进度文档，核对预览远端为直接父 `6104000` 后普通 SSH 快进推预览以恢复完整 CI；main 保持等待，runner/workflow 与生产代码不变。终态 run/jobs JSON 和原始公开页面已存到同一证据目录。
+
 ## 待办顺序
 
-1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：原 30 图预览已由 `1d24199` / CI 49891688663 完整通过；标题宿主修复后从 CI 49907880200 定位了 Auto Layout fitting 撑宽标题，先验证明确宽度约束及全部几何断言，再独立验证 32 张命名截图并逐张目视，最后快进 main 等完整 CI。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
+1. 附件完整收尾已由 `4bb870d` / CI 49823704374 验证。现在只做 Yahel 22:11 CST 的 UI 整改：原 30 图预览已由 `1d24199` / CI 49891688663 完整通过；`6104000` / CI 49911212542 的 95 项单测已全部通过，UI runner 容量取消已取证，仅恢复完整预览 CI。下一轮独立验证 32 张命名截图与 IPA，并逐张目视，最后快进 main 等完整 CI。图片查看工具仍返回占位，实际目视未完成。CI 观察超时或暂时查不到不是运行失败，不因此另开运行；实际代码或 UI 失败先读日志/截图修复。
 2. UI 整改完整交付前，OAuth 429 溢出、Rust Cookie 边界、照片解码内存和其它稳定性自进化全部暂缓。
 3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
