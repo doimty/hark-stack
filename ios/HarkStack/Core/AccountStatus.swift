@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 struct HarkAccountStatus {
     var subject: String?
@@ -18,7 +19,12 @@ enum JSONValue {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? nil : t
     }
-    static func double(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+    static func double(_ v: Any?) -> Double? {
+        guard let number = v as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let value = number.doubleValue
+        return value.isFinite ? value : nil
+    }
     static func bool(_ v: Any?) -> Bool? { v as? Bool }
 }
 
@@ -172,7 +178,8 @@ enum AccountStatusService {
                 remPct = 100 - up
                 planVal = "已使用 \(up)%"
             } else if let r = rem {
-                planVal = "剩余 \(Int(r.rounded()))"
+                guard let remaining = Int(exactly: r.rounded()) else { return nil }
+                planVal = "剩余 \(remaining)"
             }
             var detail = QuotaDetail()
             detail.planLabel = planName

@@ -62,9 +62,23 @@
 
 环境续跑：`gh` 没有登录，公开仓库 CI 使用 GitHub REST API 按完整 `head_sha` 查询 run/jobs/artifacts；追加查询参数避免状态缓存导致 queued / in_progress 来回。普通 SSH 曾连续出现 banner 超时；通过现有 `HTTPS_PROXY` CONNECT 到 GitHub 官方 `ssh.github.com:443` 后，仍使用 `/home/hatch/.ssh/hark-stack-deploy` 和 `/home/hatch/.ssh/known_hosts`、`HostKeyAlias=github.com` 验证，已可查询远端。临时转发脚本 `/tmp/hark-ssh-proxy.py` 不进仓库，代理凭据只从环境读取；重建时不要输出环境凭据。`hatch-git` 会清理本地 `core.sshCommand`，后续用每条命令的 `GIT_SSH_COMMAND`，不要依赖 git config 保存 SSH 参数。
 
+## 2026-12-16 · 登录互斥验收与额度异常数值
+
+上轮交付补记：`50baf493802ef0674cbf6b345836a3ddecb31e86` 已从直接父提交 `6c92852` 经 deploy key SSH 443 快进推 main，推送后远端 SHA 一致。[CI 49749166108](https://github.com/doimty/hark-stack/actions/runs/49749166108) 的 UIKit 测试、设备 IPA、arm64 / iOS 15.0 下限检查及上传全部成功；产物 `hark-unsigned-ios15` / `16976619346` 的 SHA 一致。测试、设备构建各自经历 runner 等待，未重复触发或重跑。公开日志下载接口返回 403（未登录），未冒称取得测试日志计数；run/jobs/artifact 状态均按该 SHA 查询核对。iOS 15.1.1 真机没有执行。
+
+本轮只修额度数值边界，起点为 `50baf49`。等待上轮 CI 时自审查发现 `AccountStatusService` 在没有总量时直接执行 `Int(remaining.rounded())`；服务端返回有效 JSON 数字 `1e100` 或超出 Int 的整数会导致 Swift 运行时 trap，故将此崩溃修复提到气泡布局之前。
+
+- `JSONValue.double` 只接受有限 NSNumber，并拒绝 JSON 布尔值，避免把 `true` 当作额度 `1` 或让 NaN / infinity 进入计算。
+- 剩余额度使用 `Int(exactly:)` 检验取整结果；超出可表示范围则该摘要不可用。现有刷新流程在未得到额度时保留上次结果并提示；正常每日/月度百分比及取整显示不变。
+- 新增 4 项 `QuotaParsingTests`：从真实 JSON 解码超大数和 Int 边界、NaN/∞/布尔值、正常 0 与四舍五入、极端比例 clamp 和每日异常时保留有效月度额度。测试只处理本地数据。
+
+验证：`git diff --check` 已通过；已复核额度中的所有 Double→Int 路径，比例计算在取整前限制到 0…100，未再发现同类无界转换。`JSONValue.double` 仅供额度解析使用，额度缺失后保留上次结果的调用路径已核对。本地没有 Swift/Xcode，本轮编译、XCTest、iOS 15.0 设备 IPA 以新提交 CI 为准。没有执行真实额度 API 或 iOS 15.1.1 真机。
+
+交付状态：待提交、核对远端直接父提交后 SSH 非强制推 main；等待本轮 CI 全部成功后再开始气泡末行布局。
+
 ## 待办顺序
 
-1. 先取得本轮登录互斥的独立 CI 终态，失败先读日志修复；成功才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行。
+1. 先取得本轮额度异常数值的独立 CI 终态，失败先读日志修复；成功才进入下一项。CI 观察超时或暂时查不到不是运行失败，不因此另开运行。
 2. 接着核对 Telegram 气泡末行布局，按自审查排序继续附件导入、额度及稳定性；均每轮一个小任务、一个提交、一次快进推 main，并等待 CI 成功。
 3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
