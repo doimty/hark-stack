@@ -359,7 +359,7 @@ final class MessageCell: UITableViewCell {
             imageView.backgroundColor = Theme.field
             imageView.heightAnchor.constraint(equalToConstant: 200).isActive = true
             imageView.accessibilityLabel = "附件"
-            ImageLoader.load(urlString: media.url, cookieHeader: cookieHeader) { image in
+            ImageLoader.shared.load(urlString: media.url, cookieHeader: cookieHeader) { image in
                 imageView.image = image
             }
             return imageView
@@ -457,37 +457,5 @@ extension MessageCell: UITextViewDelegate {
                   in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
         onLink?(URL)
         return false
-    }
-}
-
-/// Simple image loader with session cookie for app.hark.com hosts.
-enum ImageLoader {
-    private static let cache = NSCache<NSString, UIImage>()
-    static func load(urlString: String, cookieHeader: String?,
-                     completion: @escaping (UIImage?) -> Void) {
-        if urlString.hasPrefix("data:"),
-           let comma = urlString.firstIndex(of: ","),
-           let data = Data(base64Encoded: String(urlString[urlString.index(after: comma)...])) {
-            completion(UIImage(data: data))
-            return
-        }
-        if let cached = cache.object(forKey: urlString as NSString) {
-            completion(cached)
-            return
-        }
-        guard let url = URL(string: urlString), url.scheme == "https" else {
-            completion(nil)
-            return
-        }
-        var request = URLRequest(url: url)
-        request.setValue(HarkAPI.safariUA, forHTTPHeaderField: "User-Agent")
-        if url.host == "app.hark.com", let cookieHeader {
-            request.setValue(cookieHeader, forHTTPHeaderField: "Cookie")
-        }
-        URLSession.shared.dataTask(with: request) { data, _, _ in
-            let image = data.flatMap { UIImage(data: $0) }
-            if let image { cache.setObject(image, forKey: urlString as NSString) }
-            DispatchQueue.main.async { completion(image) }
-        }.resume()
     }
 }
