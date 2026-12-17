@@ -182,12 +182,12 @@ enum AuthService {
         var pkce: HarkPKCE
     }
 
-    static func startDesktopOAuth(provider: String) async throws -> OAuthStart {
+    static func startDesktopOAuth(provider: String, api: HarkAPI? = nil) async throws -> OAuthStart {
         let pkce = HarkPKCE.generate()
         let callback = "hark-desktop://sign-in?nonce=\(pkce.nonce)"
         let providerClean = provider.trimmingCharacters(in: .whitespaces).lowercased() == "apple"
             ? "apple" : "google"
-        let api = HarkAPI(timeout: 20)
+        let api = api ?? HarkAPI(timeout: 20)
         let resp: HarkAPI.Response
         do {
             resp = try await api.request(
@@ -203,13 +203,8 @@ enum AuthService {
         let region = (headerRegion?.isEmpty == false) ? headerRegion : "us"
         if !resp.isSuccess {
             if resp.status == 429 {
-                let retryAfter = resp.headers.value(forHTTPHeaderField: "Retry-After")
-                    .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
-                let hint: String
-                if let s = retryAfter, s >= 60 { hint = "，约需等待 \((s + 59) / 60) 分钟" }
-                else if let s = retryAfter { hint = "，约需等待 \(s) 秒" }
-                else { hint = "，请稍后重试" }
-                throw HarkError("Hark 接口触发临时限流（HTTP 429\(hint)）")
+                throw HarkError(oauthRateLimitMessage(
+                    retryAfter: resp.headers.value(forHTTPHeaderField: "Retry-After")))
             }
             let msg = JSONValue.string(resp.json?["message"]) ?? "HTTP \(resp.status)"
             throw HarkError("Hark OAuth 启动失败: \(msg)")
@@ -227,6 +222,24 @@ enum AuthService {
         }
         #endif
         return OAuthStart(browserUrl: comps.url!, region: region, pkce: pkce)
+    }
+
+    static func oauthRateLimitMessage(retryAfter: String?) -> String {
+        let seconds = retryAfter.flatMap {
+            UInt64($0.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let hint: String
+        if let seconds, seconds >= 60 {
+            // Adding 59 before dividing traps near Int.max. Dividing first
+            // leaves ample room even for the largest unsigned header value.
+            let minutes = seconds / 60 + (seconds % 60 == 0 ? 0 : 1)
+            hint = "，约需等待 \(minutes) 分钟"
+        } else if let seconds {
+            hint = "，约需等待 \(seconds) 秒"
+        } else {
+            hint = "，请稍后重试"
+        }
+        return "Hark 接口触发临时限流（HTTP 429\(hint)）"
     }
 
     static func redeemDesktopCode(code: String, verifier: String, region: String?) async throws -> String {
