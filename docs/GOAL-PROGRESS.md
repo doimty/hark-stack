@@ -566,6 +566,8 @@ Yahel最新要求“功能先完善，UI自由发挥不用纠结审美”，优�
 
 16:13 UTC 终态为 completed/failure，原因是 IPA 排队取消：`154451470946` 于15:58:08…16:13:10等待约15分钟，`conclusion=cancelled`、`runner_id=0`、`steps=[]`；GitHub页面明确提示 “The job was not acquired by Runner of type hosted even after multiple attempts” / “Due to capacity constraints”，并有internal server error。不是设备编译或代码失败，但缺少本SHA的IPA，不能记作整轮成功。原单测/UI证据保留，终态记录为同目录 `terminal-triage.json`。依既有授权，仅以本进度文档提交重新触发完整预览CI，生产/测试/workflow不改，不重跑已经成功的旧run，完整全绿后再继续下一功能项；当前可交付包仍为ee8bd1d。
 
+仅进度提交 `c1b1963b6edc22a769d272e84be332eaf1838fd4` 核对远端直接父1306e79后快进推预览，[CI50098629912](https://github.com/doimty/hark-stack/actions/runs/50098629912) 于16:37 UTC确认completed/failure。单测 `154463947631` 实际104项全passed，artifact `17137324007` 为249,430字节、SHA256 `9105c168721a9d74b05b03b9bb2f2caf6bdc3dc15af0a9466a75c6c7575e9742`，下载/摘要/CRC/日志逐用例已核对，原一条测试窗口appearance warning仍保留。UI `154468100137` 等待约15分钟后cancelled、runner_id=0、无steps；GitHub明确hosted runner未接单/容量不足/internal server error（correlation `532abaf1-25f7-464c-8aa4-1c3ce9dbba85`），IPA `154479707140` skipped。没有新增测试失败证据，也没有本轮截图或IPA，不能以1306e79的UI通过替代本轮整轮。证据在同run目录 `unit-verified.json` / `terminal-triage.json`。继续按既有排队取消授权仅提交本终态记录重触发；邮箱期限控制器修复与三项实际卡住状态回归只存仓库外草稿，未应用，等完整绿后再进入下一功能提交。main与原交付包未动，两份quick摘要不变。
+
 ## 待办顺序
 
 1. 当前已交付文件为`your_files/Hark-Stack-preview-ee8bd1d-iOS15-unsigned.ipa`，对应CI50067086665全绿；该文件和旧run不改动、不重触发。OAuth429修复1306e79的CI50088436771单测/UI通过，IPA未获得runner即取消；本次只推进度终态记录重新触发完整预览CI，须104单测/6项UI/46页截图artifact/设备IPA全绿，再下载验真交付新包。之后优先修邮箱登录卡住时跳过期限、无法释放占用的问题。main仍`4bb870d`，不合入；正常success记录与下一功能提交合并，不为补一次success制造docs-only循环。
