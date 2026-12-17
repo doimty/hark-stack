@@ -15,7 +15,14 @@ final class FloatingTabBarController: UITabBarController, UINavigationController
     private var selectionLeading: NSLayoutConstraint!
 
     override var viewControllers: [UIViewController]? {
-        didSet { if isViewLoaded { connectNavigationStacks() } }
+        didSet {
+            if isViewLoaded {
+                connectNavigationStacks()
+                updateSelection()
+                updateVisibility()
+                view.setNeedsLayout()
+            }
+        }
     }
 
     override func viewDidLoad() {

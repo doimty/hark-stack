@@ -47,6 +47,11 @@ final class FloatingTabBarTests: XCTestCase {
         let capsule = try XCTUnwrap(descendants(tabs.view).first { $0.accessibilityIdentifier == "tabs.glass" })
         await waitForNavigation(navigation, showing: list, capsule: capsule, hidden: false)
         XCTAssertTrue(navigation.delegate === tabs)
+        let initialChats = try XCTUnwrap(descendants(capsule).first { $0.accessibilityIdentifier == "tabs.chats" } as? UIButton)
+        let initialSettings = try XCTUnwrap(descendants(capsule).first { $0.accessibilityIdentifier == "tabs.settings" } as? UIButton)
+        XCTAssertTrue(initialChats.isSelected, "The initial tab must be selected after assigning navigation stacks")
+        XCTAssertTrue(initialChats.accessibilityTraits.contains(.selected))
+        XCTAssertFalse(initialSettings.isSelected)
         for width in [CGFloat(320), 390, 440] {
             window.frame.size.width = width
             window.setNeedsLayout()

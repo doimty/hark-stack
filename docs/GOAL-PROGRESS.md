@@ -417,6 +417,12 @@ Yahel 补充要求图像仍为空白时转做 token/约束、Telegram 参数、X
 
 第三轮 `763731c` / [CI 49969923885](https://github.com/doimty/hark-stack/actions/runs/49969923885) 仍是同一底栏用例失败：101项执行，其余100项通过，三次显隐等待超时及push隐藏断言失败；UI/IPA跳过。artifact `17078471089`，57,626,270字节、SHA256 `36d8c938c30057f137b64107a75af5bfec4b19657d488bd3cab72a9c465e12bd`，下载摘要/字节/全部CRC一致。异步等待没有解决未完成转场，不能认定仅为同步读取过早。测试窗口原为`UIWindow(frame:)`、没有连接scene；改为从应用当前foregroundActive的`UIWindowScene`创建并makeKeyAndVisible，结束后恢复原key window。等待条件与5秒上限保留，增加分项诊断与可见页面/窗口/transitionCoordinator断言，实际push/pop隐藏仍必须通过；生产逻辑本次不改。后续按新CI证据继续，不将此宿主修复预称为已验证根因。
 
+第四轮 `3ec4215` / [CI 49971180762](https://github.com/doimty/hark-stack/actions/runs/49971180762)：重启后通过deploy key SSH核对本地/远端预览完整SHA为`3ec4215825d14e0a548ae9e83739f1f725eb003c`，main仍`4bb870d`；没有因本地观察进程丢失另开CI。单测`154029550374`实际成功，独立从完整日志逐个核对101项全passed，包括底栏真实scene下的几何/委托/push-pop、3项登录恢复、2项刷新边界。artifact `17079130989`，242,492字节、SHA256 `a406270ff0683f5f43c15a765d6fa864ba512da7813f253fef4501f302cbd023`与GitHub一致，ZIP全部成员CRC通过；摘要及执行用例保存在仓库外`~/.cache/hark-ci-evidence/49971180762/unit-verified.json`。底栏测试仍出现一条测试窗口appearance警告，不声称日志无警告；所有严格可见页面/窗口/转场/隐藏断言已通过。UI`154033789134`继续执行46页真实点击/拖动流程，设备IPA尚待其结果，本轮完整验收仍未完成。图像工具读取用户JPEG依旧只有占位，未将文件解码或几何当作实际目视。
+
+第四轮UI终态补记：`154033789134`实际执行6项，5项passed，仅新增底栏/过期重登用例在初次`tabs.chats.isSelected`失败；IPA`154041161695` skipped。下载UI artifact `17080630282`，135,832,592字节、SHA256 `483039e7ea3289e0c2caf229e9663c96bf9e31a08f93330124d35fc191c33059`与GitHub一致、全部成员CRC通过。hierarchy中胶囊为x40/y850/360×64、选中背景x46/y856/174×52，两按钮均缺selected；viewControllers后赋值只连接了导航栈，viewDidLoad时selectedIndex尚未建立，没有再次刷新按钮状态。本轮补赋值后的updateSelection/updateVisibility/layout，并在单测中新增初始对话selected trait、设置未选中断言，UI原断言不变。
+
+刷新真实手势已在这次失败轮独立通过：短拉不新增请求；长拉按住2秒，列表超过阈值采样58次、whileHeld=0、松手距离222.67pt、请求0→20；聊天采样55次、whileHeld=0、松手距离180.67pt、请求1→2。观测附件和原始短拉/松手PNG、hierarchy完整保留；这是模拟器夹具下的真实触摸/URLProtocol请求证据，非真机Hark请求。底栏失败早于过期重登流程，该UI恢复路径尚未执行，不借普通新登录通过冒称重登通过。仍需下一提交完整6项/46图/IPA。
+
 ## 待办顺序
 
 1. 优先完成 Yahel 10:52 的三项真机反馈：过期重登阻断、松手刷新、悬浮玻璃底栏；仅推`feat/ui-scale-preview`，等新提交单测/UI点击/46页截图artifact/设备IPA全部成功并检查产物。`dc92906`/CI49941405143作为旧基线保留、不重跑。main仍`4bb870d`，本轮不合main，等Yahel装机确认；旧34页非目视报告不冒充新代码已验。CI观察超时或暂时查不到不是运行失败。
