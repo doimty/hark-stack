@@ -206,11 +206,23 @@ final class HarkStackUITests: XCTestCase {
             let input = app.textViews["chat.input"]
             tap(input)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-            let atBottom = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                latest.isHittable && latest.frame.minY >= table.frame.minY - 1
-                    && latest.frame.maxY <= table.frame.maxY + 1
-            }, object: nil)
-            XCTAssertEqual(XCTWaiter.wait(for: [atBottom], timeout: 5), .completed)
+            var observations: [String] = []
+            let latestFits = NSPredicate { _, _ in
+                // Each property can request a separate remote snapshot. Read
+                // each frame once so an observation fits inside the wait even
+                // when each accessibility request takes a second on the runner.
+                let started = Date()
+                let messageFrame = latest.frame
+                let tableFrame = table.frame
+                let hittable = latest.isHittable
+                let fits = hittable && messageFrame.minY >= tableFrame.minY - 1
+                    && messageFrame.maxY <= tableFrame.maxY + 1
+                observations.append("elapsed=\(Date().timeIntervalSince(started)) message=\(messageFrame) transcript=\(tableFrame) hittable=\(hittable) fits=\(fits)")
+                return fits
+            }
+            let atBottom = XCTNSPredicateExpectation(predicate: latestFits, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [atBottom], timeout: 15), .completed,
+                           observations.joined(separator: "\n"))
             let originalMessageHeight = latest.frame.height
             let singleLineHeight = input.frame.height
             input.typeText("First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line")
@@ -219,16 +231,24 @@ final class HarkStackUITests: XCTestCase {
                     "First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line"
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 5), .completed)
-            let latestVisible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-                latest.isHittable && latest.frame.minY >= table.frame.minY - 1
-                    && latest.frame.maxY <= table.frame.maxY + 1
-            }, object: nil)
-            let visibility = XCTWaiter.wait(for: [latestVisible], timeout: 5)
+            observations.append("After six-line input:")
+            let latestVisible = XCTNSPredicateExpectation(predicate: latestFits, object: nil)
+            let visibility = XCTWaiter.wait(for: [latestVisible], timeout: 15)
             capture("chat-multiline-\(style)")
-            XCTAssertEqual(visibility, .completed, "Growing the composer must keep the latest message above it")
-            XCTAssertEqual(latest.frame.height, originalMessageHeight, accuracy: 1)
+            let diagnostic = XCTAttachment(string: observations.joined(separator: "\n"))
+            diagnostic.name = "chat-multiline-\(style)-visibility-observations"
+            diagnostic.lifetime = .keepAlways
+            add(diagnostic)
+            XCTAssertEqual(visibility, .completed,
+                           "Growing the composer must keep the latest message above it\n" + observations.joined(separator: "\n"))
+            let messageFrame = latest.frame
+            let tableFrame = table.frame
+            XCTAssertTrue(latest.isHittable)
+            XCTAssertGreaterThanOrEqual(messageFrame.minY, tableFrame.minY - 1)
+            XCTAssertLessThanOrEqual(messageFrame.maxY, tableFrame.maxY + 1)
+            XCTAssertEqual(messageFrame.height, originalMessageHeight, accuracy: 1)
             XCTAssertLessThanOrEqual(input.frame.height, 132)
-            XCTAssertLessThanOrEqual(table.frame.maxY, element("chat.composer").frame.minY)
+            XCTAssertLessThanOrEqual(tableFrame.maxY, element("chat.composer").frame.minY)
             XCTAssertLessThanOrEqual(input.frame.maxY, app.keyboards.firstMatch.frame.minY + 1)
         }
     }
