@@ -143,7 +143,15 @@ final class HarkStackUITests: XCTestCase {
                 if allow.exists { allow.tap() }
             }
             let link = app.links["Continue Google"]
-            XCTAssertTrue(link.waitForExistence(timeout: 15))
+            let browserLoaded = link.waitForExistence(timeout: 15)
+            if !browserLoaded {
+                capture("login-expired-browser-missing-\(style)")
+                let system = XCTAttachment(string: springboard.debugDescription)
+                system.name = "login-expired-browser-missing-\(style)-system"
+                system.lifetime = .keepAlways
+                add(system)
+            }
+            XCTAssertTrue(browserLoaded, app.debugDescription)
             tap(link)
             let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 let send = self.app.buttons["chat.send"]

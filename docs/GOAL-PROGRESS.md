@@ -451,9 +451,17 @@ Yahel 补充要求图像仍为空白时转做 token/约束、Telegram 参数、X
 
 本轮原始底栏PNG仍只向模型呈现空白占位，未重复尝试相同阻塞，也未将完整解码/断言/坐标当作逐张看图。按Yahel允许的替代路径完成上述非目视验收；实际玻璃质感、图标/留白比例及真机重登结果留待她安装本轮包确认。原“StoreError 错误1”没有底层设备原因，仍不能断言其具体errno。预览代码的完整CI和产物取证已收尾，**本轮不合main，整体UI视觉/真机验收未完成**；OAuth 429及其它自进化仍暂缓。
 
+第六轮文档提交`e189c2d4069d8f3d6f37ec2abe9cef3d0d14e412` / [CI 49984774437](https://github.com/doimty/hark-stack/actions/runs/49984774437)是新的实际UI失败，不能用第五轮全绿替代：核对远端预览为直接父`3c53e37`后普通快进推送，仅两份文档变化，58个生产/测试/脚本/workflow文件与第五轮逐字节一致。单测`154074113922`成功，下载artifact `17085430477`，243,499字节、SHA256 `0baf1fa3abae1d560a080a401cd06e73bf8a294085eed69fda30e0e7aa41b9d8`、全部CRC及101项逐用例通过。UI`154076225069`实际执行6项/5项通过，只有深色过期重登在原146行等待“Continue Google”15秒超时；设备`154083150234`跳过。底栏浅深色几何/选中、浅色重登、按住/松手/短拉、长记录及原其它页面流程均已执行，缺少`login-expired-recovered-dark`，52PNG不满足46命名页完整验收。
+
+失败UI artifact `17085174636`已续传取得264,278,963字节，SHA256 `b53fe07624837577df47160e16101df7861a03b7705f261ae0393e65b75f7896`与GitHub一致、全部ZIP成员CRC通过。读取失败现场树、原始录像状态和xcresult解出的应用控制台：深色账号仍过期，点击Google后sheet消失，未出现登录失败alert或系统浏览器链接；本地服务器仅记录readiness、浅色重登、独立Google和Apple四次请求，没有深色请求。应用控制台在05:49:45明确记录`ASWebAuthenticationSession support for http scheme is deprecated ... Use https scheme instead`，说明已执行到系统授权会话，不能归因为存储保存失败。该警告本身仍不足以证明深色偶发缺页的唯一根因；未擅自宣称已定位真机原故障。证据位于`~/.cache/hark-ci-evidence/49984774437/`的`failure-triage.json`、原日志/ZIP/截图树与`diagnostics/`；录像OCR仅识别状态，不作视觉比例结论。
+
+此次最小修正只处理Debug Simulator授权fixture：每轮在artifact目录外生成有效期一天的临时CA/localhost与127.0.0.1 SAN服务器证书，私钥0600，仅通过`simctl keychain add-root-cert`信任到本轮一次性模拟器；浏览器地址改为`https://127.0.0.1:8765`。Python在每连接worker中完成TLS握手，保留空闲TCP/TLS预连接不阻塞后续页面的能力；结束清理临时私钥，未改主机信任、生产Hark域名/证书验证或设备包登录逻辑。XCUITest仍实际点Google系统浏览器/回调并执行浅深色恢复断言，15秒上限和6项/46页门槛不变；缺浏览器时额外保存对应状态截图、应用及springboard树。
+
+本地shell/Python语法及`git diff --check`通过；独立启动真实HTTPS fixture，校验两个provider并发请求、特殊字符nonce完整回调、非法route/nonce返回404、未信任CA拒绝连接；同时保留一个未发TLS的TCP预连接和一个已握手未发HTTP的连接，四个页面请求均在约0.01秒返回，私钥权限0600。结果见`https-fixture-local-check.json`。Linux不能验证`simctl`信任或系统浏览器，故本次fixture修正仍须新预览提交完整CI，不能把本地HTTPS检查算作iOS UI成功。换机后按持久副本重建`/tmp/hark-ssh-proxy.py`，凭据仍只从环境读取；两份quick文件原摘要未变。
+
 ## 待办顺序
 
-1. Yahel 10:52 三项反馈的预览实现、101单测/6项UI/46页截图/设备IPA在`3c53e37` / CI49976926629全部通过且产物独立取证完成；提交本轮文档记录后核对该提交的完整CI，再交付预览等她装机确认。只推`feat/ui-scale-preview`，本轮不合main；main仍`4bb870d`。当前及旧基线`dc92906`/CI49941405143都不重跑；对新文档SHA的独立CI不追加无必要的重触发。图像工具空白时已完成非目视验收，视觉结论等待Yahel逐页意见。
+1. 先完成第六轮实际UI失败的最小fixture修正及新提交完整CI：深色过期重登必须执行到恢复，101单测/6项UI/46页截图artifact/设备IPA全部成功并核验新产物；失败按日志/截图继续定位，不重跑已成功的`3c53e37`/CI49976926629或旧`dc92906`/CI49941405143。只推`feat/ui-scale-preview`，main仍`4bb870d`，本轮不合main，交付后等Yahel装机确认。图像工具空白时继续非目视验收，实际视觉结论等待Yahel逐页意见。
 2. UI 整改完整交付前，OAuth 429 溢出、Rust Cookie 边界、照片解码内存和其它稳定性自进化全部暂缓。
 3. Yahel 待真机验证本轮过期账号重新授权、按住/短拉/松手刷新、浅深色底栏模糊/滚动/切换，以及顶栏、气泡、停止、横幅、输入和附件。iPhone 13 Pro Max / iOS 15.1.1 的真实网络、存储、键盘/底部安全区、账号信息push-pop与边缘返回均单独记录；当前仅声明竖屏支持，不把compact几何用例当横屏验收。收到具体问题后逐项修预览，完成确认前不转其它自进化。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。

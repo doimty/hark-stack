@@ -153,7 +153,7 @@ enum UIAutomation {
     }
 
     static func browserURL(provider: String, nonce: String) -> URL {
-        var components = URLComponents(string: "http://127.0.0.1:8765/oauth/\(provider)")!
+        var components = URLComponents(string: "https://127.0.0.1:8765/oauth/\(provider)")!
         components.queryItems = [URLQueryItem(name: "nonce", value: nonce)]
         return components.url!
     }

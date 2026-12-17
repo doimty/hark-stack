@@ -86,6 +86,8 @@
 
 证据目录`~/.cache/hark-ci-evidence/49976926629/`的`screenshot-index.json`映射全部命名页到原图/树；`feedback-evidence-audit.json`记录几何、刷新、重登及完整性，`ipa-verified.json`记录实际解包。当前底栏原图向模型仍为空白占位，按Yahel允许的路径完成非目视验收，没有声称逐张看过。玻璃质感、比例/留白、历史参考图对照、原设备StoreError的具体errno、iOS15.1.1真实Hark网络及装机行为仍未验收；单测日志有一条测试窗口appearance warning，UI日志无该类诊断。只交付预览，等待Yahel装机意见，不合main或转入其它自进化。
 
+文档提交`e189c2d`的独立CI49984774437实际有一项UI失败：深色第二次重登未出现Google浏览器链接，浅色及其余5项通过，缺少深色恢复页，IPA跳过。已取得并核对失败产物、树及xcresult控制台；HTTP授权fixture收到系统弃用警告，但尚未证明它是唯一根因。本次改为每轮临时CA、仅模拟器信任的HTTPS loopback，保留真实系统授权窗、回调、15秒等待和46页门槛；不改生产TLS或实际Hark地址。具体证据和本地TLS/预连接检查见[进度记录](GOAL-PROGRESS.md)第六轮，新提交完整CI通过前不称当前预览交付成功。
+
 ## 2026-12-17 · 非目视验收与断言覆盖
 
 按 Yahel 续指令，本轮不再尝试重复打开空白图片或据此标记 blocked；改验不依赖目视的项目，视觉结论等待 Yahel 的逐页意见。全部核查绑定 `dc929069cec6f49c2d3f0c8b1d91886e4c48e627` / CI `49941405143`，生产、测试、fixture 和 screenshot gate 共 17 个源文件与该 SHA 逐字节相符；没有修改生产/测试代码，没有推进 main 或重复触发成功 CI。

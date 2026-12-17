@@ -29,14 +29,29 @@ fi
 xcrun simctl bootstatus "$simulator" -b
 xcrun simctl status_bar "$simulator" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
 
-python3 scripts/ui-test-auth-server.py >ios/build/ui-evidence/auth-server.log 2>&1 &
+# ASWebAuthenticationSession requires an HTTPS start URL. Trust this run's
+# temporary CA in this simulator only; private keys never enter the artifact.
+auth_certificate_directory=$(mktemp -d "${TMPDIR:-/tmp}/hark-ui-auth.XXXXXX")
+auth_server_pid=
+cleanup_auth_fixture() {
+  if [ -n "$auth_server_pid" ]; then kill "$auth_server_pid" 2>/dev/null || true; fi
+  rm -rf "$auth_certificate_directory"
+}
+trap cleanup_auth_fixture EXIT
+bash scripts/create-ui-auth-certificates.sh "$auth_certificate_directory"
+xcrun simctl keychain "$simulator" add-root-cert "$auth_certificate_directory/root.pem"
+python3 scripts/ui-test-auth-server.py \
+  --certificate "$auth_certificate_directory/server.pem" \
+  --private-key "$auth_certificate_directory/server.key" \
+  >ios/build/ui-evidence/auth-server.log 2>&1 &
 auth_server_pid=$!
-trap 'kill "$auth_server_pid" 2>/dev/null || true' EXIT
-python3 - <<'PY'
-import time, urllib.request
+python3 - "$auth_certificate_directory/root.pem" <<'PY'
+import ssl, sys, time, urllib.request
+context = ssl.create_default_context(cafile=sys.argv[1])
 for attempt in range(30):
     try:
-        with urllib.request.urlopen('http://127.0.0.1:8765/oauth/google?nonce=pkce.ready', timeout=1) as response:
+        with urllib.request.urlopen('https://127.0.0.1:8765/oauth/google?nonce=pkce.ready',
+                                    context=context, timeout=1) as response:
             assert response.status == 200
         break
     except OSError:
