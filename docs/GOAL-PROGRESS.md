@@ -423,11 +423,39 @@ Yahel 补充要求图像仍为空白时转做 token/约束、Telegram 参数、X
 
 刷新真实手势已在这次失败轮独立通过：短拉不新增请求；长拉按住2秒，列表超过阈值采样58次、whileHeld=0、松手距离222.67pt、请求0→20；聊天采样55次、whileHeld=0、松手距离180.67pt、请求1→2。观测附件和原始短拉/松手PNG、hierarchy完整保留；这是模拟器夹具下的真实触摸/URLProtocol请求证据，非真机Hark请求。底栏失败早于过期重登流程，该UI恢复路径尚未执行，不借普通新登录通过冒称重登通过。仍需下一提交完整6项/46图/IPA。
 
+第五轮 `3c53e37d6a48a10e6832da1f9114cd1e777a4d6e` / [CI 49976926629](https://github.com/doimty/hark-stack/actions/runs/49976926629)：VM恢复后先核对工作区只有两份原摘要quick文件、远端预览为直接父`3ec4215`、main仍`4bb870d`，再通过deploy key SSH普通快进推预览；未重跑旧成功CI。重启后的进程以uid 0运行，SSH默认known_hosts位置与环境HOME不一致，首次推送被主机验证拒绝；已逐个比对GitHub HTTPS `/meta`官方公钥与`/home/hatch/.ssh/known_hosts`的三种指纹，显式设置`UserKnownHostsFile`及`StrictHostKeyChecking=yes`后成功，未关闭主机验证。每条命令仍用`GIT_SSH_COMMAND`、443、HostKeyAlias和环境读取凭据的CONNECT代理。
+
+单测`154048502983`实际成功，artifact `17082165478`已下载，243,355字节、SHA256 `6f2f78789a5454908a3aea4d0ba7b42315d0acc6e26e0eeee155358128e8d769`与GitHub一致、全ZIP CRC通过。日志逐项确认为101 tests / 0 failures，初始对话selected/accessibility trait、窄宽底栏/真实scene push-pop、3项登录恢复和2项刷新边界回归全部执行通过。测试窗口仍有一条appearance warning，未称日志无警告；后续UI与IPA的最终结果及独立文件核验如下。
+
+按当前SHA额外只读核对28处新token消费/触发连线：底栏64/360/16/8、选中inset6、图框24/图形20、字体11/间隔2、滚动余量80；列表与聊天均接到真实scroll delegate的松手回调，`onRefresh`只有越线松手这一处派发，原生valueChanged没有网络调用。记录在本轮证据目录`new-feedback-source-audit.json`；这只是源码绑定核对。原“无法发起登录”catch覆盖OAuth启动、兑换和最终保存，错误字面不能证明发生在发请求前；`StoreError 错误1`也不能反推出设备errno。实际`app.hark.com`连接/代理/沙盒保存仍待Yahel装机，未擅自改域名或关闭TLS。
+
+第五轮终态：CI于05:03:46 UTC completed/success，单测`154048502983`、UI`154051957558`、设备`154059783108`全部success。通过原始UI job日志独立逐项确认6 tests / 0 failures，新增底栏与过期账号重新授权用例已实际完整执行（浅深两色），真实按住/松手刷新用例通过；日志明确`Verified 46 required screens; exported 53 PNG attachments`。原始设备日志确认实际构建成功、arm64、plist MinimumOSVersion=15.0、Mach-O minos=15.0，以及上传成功。三份原始job日志、run/jobs终态JSON/HTML和artifact元数据均保存在仓库外`~/.cache/hark-ci-evidence/49976926629/`。
+
+| 当前提交产物 | ID | 字节 | GitHub/上传日志SHA256 | 独立文件核验状态 |
+| --- | --- | --- | --- | --- |
+| 单测日志/结果 | `17082165478` | 243,355 | `6f2f78789a5454908a3aea4d0ba7b42315d0acc6e26e0eeee155358128e8d769` | 原始ZIP已下载，摘要/全部CRC/101用例通过 |
+| UI截图/日志/结果 | `17082541711` | 61,875,582 | `7914aba2517f5157202a2ac066e896785396b7ebbc057be4c6c1e3429e47a9ae` | ZIP摘要/全部CRC一致；6项通过；53PNG完整解码，46页各有独立截图及配套hierarchy |
+| 设备IPA | `17082378846` | 786,574 | `e6267d59826c87c4a769c5112ffff2caa540eb389b30ce075ec6218002da4b68` | ZIP摘要/全部CRC一致；已解包复核arm64、plist 15.0、Mach-O minos 15.0.0 |
+
+下载服务曾返回HTTP500，恢复后已取得上述全部原始ZIP；没有为取证重触发成功CI。三份产物均独立核对完整head_sha/run绑定、精确字节、GitHub SHA256、ZIP全部成员CRC及已解压文件与原ZIP相等。05:30 UTC重新读取同一run公开页面仍为三个作业成功、三份artifact摘要一致；deploy key SSH确认预览仍`3c53e37`、main仍`4bb870d`。本次收尾仅更新两份文档，不改实现、测试或workflow。
+
+| 当前代码验收项 | 原始证据与独立复核结果 | 范围/限制 |
+| --- | --- | --- |
+| 截图完整性 | 53份PNG逐文件通过签名、全部chunk CRC、Pillow verify及完整解码，均RGB/1320×2868；46个命名页各有唯一截图文件和同一test/device配套hierarchy，窗口440×956pt | iPhone 16 Pro Max Simulator；截图与树为相邻采样，最大相差1.427秒，不称同一原子帧。46页有45种PNG摘要，`accounts-light`与`refresh-short-accounts`短拉取消后像素一致，各自独立捕获；另7图是欢迎页/6份teardown，未充数 |
+| 玻璃底栏 | 浅深色对话/滚动/设置6页：外胶囊x40/y850/360×64；选中背景y856/174×52，对话x46、设置x220，和对应按钮frame/selected trait一致；列表延伸至y956，胶囊底y914 | 与64/360/6 token一致，内容布局延伸到胶囊下方；`systemThinMaterial`及透明底板由源码/单测核对，真实模糊质感仍待目视 |
+| 松手刷新 | `testPullRefreshWaitsForReleaseAndCancelsShortPull`实际触摸：短拉请求不增加；长拉越线后按住2秒，列表58次、聊天55次越线采样且whileHeld=0/dragging=0；松手距离222.67/180.67pt，请求分别0→20、1→2 | 调用真实控制器/服务、记录URLProtocol夹具请求；列表一次刷新会遍历多个账号。非实时Hark请求，非iOS15.1.1触控验收 |
+| 过期重登 | `testFloatingGlassTabsAndExpiredAccountReauthentication`浅深色均从过期账号进入Google系统授权/回调并完成身份保存，输入框保留`Reauthenticated`、发送按钮恢复“发送”，push后的聊天树无`tabs.glass` | 回调为loopback OAuth、状态请求为URLProtocol；保存失败回滚/读取失败不误标过期由3项单测覆盖，不能证明设备上的网络、钥匙串或原失败errno |
+| 原有关键页 | 聊天顶栏/气泡/输入、生成中停止、同步失败、附件网格、长记录六行输入的浅深色截图及树均在46页中；push后的聊天/附件无底栏覆盖 | 文件、树与断言核验通过，实际比例/材质/留白/参考图对照尚未目视通过 |
+
+可复核文件位于`~/.cache/hark-ci-evidence/49976926629/`：`feedback-evidence-audit.json`（SHA256 `cf8937cf1b0bef3e57614fd17f55269b8f7233ce3ddf3a3ae63526434408fd54`）、`screenshot-index.json`（`28d12eaf526c89659d70c5b258271a63a265bccee7f00106c4152fa8a2ef1c9a`）、`ipa-verified.json`（`9c13b0620aaf0631e38f1bcbc257be1546938b27b66af8e1046516401ddab427`）；复核脚本为仓库外`~/.cache/hark-tools/audit-preview-feedback-evidence.py`与`verify-preview-ipa.py`。底栏浅色原图为UI artifact的`screenshots/245DD74F-A3AE-4ECC-91F9-B800C7589B98.png`，其余页面文件由索引映射。解出的`hark-ios15-unsigned.ipa`为793,157字节，SHA256 `5ac5b2bb81c8826aabfc939afafc1bc5d0c37e53c2c4983406bc691a69006ab5`；这是未签名设备包，尚未在iOS15.1.1安装或运行。
+
+本轮原始底栏PNG仍只向模型呈现空白占位，未重复尝试相同阻塞，也未将完整解码/断言/坐标当作逐张看图。按Yahel允许的替代路径完成上述非目视验收；实际玻璃质感、图标/留白比例及真机重登结果留待她安装本轮包确认。原“StoreError 错误1”没有底层设备原因，仍不能断言其具体errno。预览代码的完整CI和产物取证已收尾，**本轮不合main，整体UI视觉/真机验收未完成**；OAuth 429及其它自进化仍暂缓。
+
 ## 待办顺序
 
-1. 优先完成 Yahel 10:52 的三项真机反馈：过期重登阻断、松手刷新、悬浮玻璃底栏；仅推`feat/ui-scale-preview`，等新提交单测/UI点击/46页截图artifact/设备IPA全部成功并检查产物。`dc92906`/CI49941405143作为旧基线保留、不重跑。main仍`4bb870d`，本轮不合main，等Yahel装机确认；旧34页非目视报告不冒充新代码已验。CI观察超时或暂时查不到不是运行失败。
+1. Yahel 10:52 三项反馈的预览实现、101单测/6项UI/46页截图/设备IPA在`3c53e37` / CI49976926629全部通过且产物独立取证完成；提交本轮文档记录后核对该提交的完整CI，再交付预览等她装机确认。只推`feat/ui-scale-preview`，本轮不合main；main仍`4bb870d`。当前及旧基线`dc92906`/CI49941405143都不重跑；对新文档SHA的独立CI不追加无必要的重触发。图像工具空白时已完成非目视验收，视觉结论等待Yahel逐页意见。
 2. UI 整改完整交付前，OAuth 429 溢出、Rust Cookie 边界、照片解码内存和其它稳定性自进化全部暂缓。
-3. Yahel 待真机验证顶栏与输入栏：iPhone 13 Pro Max / iOS 15.1.1 的浅/深色、长标题、横屏、账号信息 push/pop 与边缘返回、单/多行输入、附件条、键盘与底部安全区。开发继续后续项，真机结果单独记录。
+3. Yahel 待真机验证本轮过期账号重新授权、按住/短拉/松手刷新、浅深色底栏模糊/滚动/切换，以及顶栏、气泡、停止、横幅、输入和附件。iPhone 13 Pro Max / iOS 15.1.1 的真实网络、存储、键盘/底部安全区、账号信息push-pop与边缘返回均单独记录；当前仅声明竖屏支持，不把compact几何用例当横屏验收。收到具体问题后逐项修预览，完成确认前不转其它自进化。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
 
 已有未跟踪文件 `quick-optimize-ui.md` 和 `quick-review.md` 不提交、不删除。不把模拟器测试、编译或静态检查当作 iOS 15.1.1 真机验收。仓库名、App 名、README 非官方声明及图标均不在本轮修改范围。
