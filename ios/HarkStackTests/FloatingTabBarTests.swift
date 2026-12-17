@@ -15,7 +15,12 @@ final class FloatingTabBarTests: XCTestCase {
                 controller.viewIfLoaded?.window != nil &&
                 navigation.transitionCoordinator == nil && capsule.isHidden == hidden
         }, object: nil)
+        settled.expectationDescription = "Show \(type(of: controller)), capsule hidden=\(hidden)"
         await fulfillment(of: [settled], timeout: 5)
+        XCTAssertTrue(navigation.visibleViewController === controller,
+                      "visible=\(String(describing: navigation.visibleViewController)); top=\(String(describing: navigation.topViewController))")
+        XCTAssertNotNil(controller.viewIfLoaded?.window, "Visible page must be connected to the test window")
+        XCTAssertNil(navigation.transitionCoordinator, "Navigation transition must finish before the next action")
     }
 
     @MainActor func testFloatingMaterialHasCenteredControlsAndContentUnderlayAtNarrowWidths() async throws {
@@ -27,10 +32,18 @@ final class FloatingTabBarTests: XCTestCase {
         let navigation = UINavigationController(rootViewController: list)
         let tabs = FloatingTabBarController()
         tabs.viewControllers = [navigation, UINavigationController(rootViewController: settings)]
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previousKey = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         window.rootViewController = tabs
-        window.isHidden = false
-        defer { window.isHidden = true }
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKey?.makeKey()
+        }
         let capsule = try XCTUnwrap(descendants(tabs.view).first { $0.accessibilityIdentifier == "tabs.glass" })
         await waitForNavigation(navigation, showing: list, capsule: capsule, hidden: false)
         XCTAssertTrue(navigation.delegate === tabs)

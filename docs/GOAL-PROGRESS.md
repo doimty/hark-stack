@@ -415,6 +415,8 @@ Yahel 补充要求图像仍为空白时转做 token/约束、Telegram 参数、X
 
 第二轮 `8f7abef` / [CI 49967212794](https://github.com/doimty/hark-stack/actions/runs/49967212794) 实际执行101项单测，只剩底栏push后同步读取`isHidden`这一条失败；尺寸、图框、设置余量及其它100项均通过，UI/IPA仍跳过。下载artifact `17076123790`，70,486,957字节、SHA256 `467bbdab4c9324eff3ce47ec612005ea38c19ad826fe3bf5d6f2adf66a7c5d2e` 与GitHub元数据一致，所有ZIP成员CRC通过，证据保存在仓库外`~/.cache/hark-ci-evidence/49967212794/`。日志同时出现测试窗口/页面的unbalanced appearance transitions：测试在同一同步调用内反复切tab并立即push、拆窗，未让UIKit完成真实显隐。此次仅修测试宿主时序：展示、每次切换及push/pop后异步等待真实visibleViewController/窗口/transitionCoordinator与预期胶囊状态，5秒内不满足仍失败；保留所有几何与显隐断言，并新增导航委托身份断言。生产代码不变，需新CI确认，不以宿主解释替代通过证据。main不推进，真实Hark网络与iOS15.1.1仍未验。
 
+第三轮 `763731c` / [CI 49969923885](https://github.com/doimty/hark-stack/actions/runs/49969923885) 仍是同一底栏用例失败：101项执行，其余100项通过，三次显隐等待超时及push隐藏断言失败；UI/IPA跳过。artifact `17078471089`，57,626,270字节、SHA256 `36d8c938c30057f137b64107a75af5bfec4b19657d488bd3cab72a9c465e12bd`，下载摘要/字节/全部CRC一致。异步等待没有解决未完成转场，不能认定仅为同步读取过早。测试窗口原为`UIWindow(frame:)`、没有连接scene；改为从应用当前foregroundActive的`UIWindowScene`创建并makeKeyAndVisible，结束后恢复原key window。等待条件与5秒上限保留，增加分项诊断与可见页面/窗口/transitionCoordinator断言，实际push/pop隐藏仍必须通过；生产逻辑本次不改。后续按新CI证据继续，不将此宿主修复预称为已验证根因。
+
 ## 待办顺序
 
 1. 优先完成 Yahel 10:52 的三项真机反馈：过期重登阻断、松手刷新、悬浮玻璃底栏；仅推`feat/ui-scale-preview`，等新提交单测/UI点击/46页截图artifact/设备IPA全部成功并检查产物。`dc92906`/CI49941405143作为旧基线保留、不重跑。main仍`4bb870d`，本轮不合main，等Yahel装机确认；旧34页非目视报告不冒充新代码已验。CI观察超时或暂时查不到不是运行失败。
