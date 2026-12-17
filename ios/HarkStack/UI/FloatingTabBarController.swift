@@ -14,6 +14,10 @@ final class FloatingTabBarController: UITabBarController, UINavigationController
     private var buttons: [UIButton] = []
     private var selectionLeading: NSLayoutConstraint!
 
+    override var viewControllers: [UIViewController]? {
+        didSet { if isViewLoaded { connectNavigationStacks() } }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         tabBar.isHidden = true
@@ -49,11 +53,18 @@ final class FloatingTabBarController: UITabBarController, UINavigationController
             let icon = UIImageView(image: UIImage(systemName: entry.1, withConfiguration:
                 UIImage.SymbolConfiguration(pointSize: Theme.Icon.tab, weight: .medium)))
             icon.contentMode = .scaleAspectFit
-            icon.accessibilityIdentifier = "tabs.icon.\(index)"
+            // SF Symbol alignment insets otherwise enlarge a constrained
+            // UIImageView's frame in a UIStackView. Constrain a plain box and
+            // fit the visible symbol inside it using the shared glyph token.
+            let iconBox = UIView()
+            iconBox.accessibilityIdentifier = "tabs.icon.\(index)"
+            iconBox.addSubview(icon)
+            let inset = (layout.iconBox - Theme.Icon.tab) / 2
+            icon.frame = CGRect(x: inset, y: inset, width: Theme.Icon.tab, height: Theme.Icon.tab)
             let label = UILabel()
             label.text = entry.0
             label.font = Theme.Font.timestamp
-            let content = UIStackView(arrangedSubviews: [icon, label])
+            let content = UIStackView(arrangedSubviews: [iconBox, label])
             content.axis = .vertical
             content.alignment = .center
             content.spacing = layout.titleGap
@@ -63,8 +74,8 @@ final class FloatingTabBarController: UITabBarController, UINavigationController
             NSLayoutConstraint.activate([
                 content.centerXAnchor.constraint(equalTo: button.centerXAnchor),
                 content.centerYAnchor.constraint(equalTo: button.centerYAnchor),
-                icon.widthAnchor.constraint(equalToConstant: layout.iconBox),
-                icon.heightAnchor.constraint(equalTo: icon.widthAnchor),
+                iconBox.widthAnchor.constraint(equalToConstant: layout.iconBox),
+                iconBox.heightAnchor.constraint(equalTo: iconBox.widthAnchor),
             ])
             button.addTarget(self, action: #selector(selectTab(_:)), for: .touchUpInside)
             buttons.append(button)
@@ -93,6 +104,12 @@ final class FloatingTabBarController: UITabBarController, UINavigationController
             selection.bottomAnchor.constraint(equalTo: stack.bottomAnchor),
             selection.widthAnchor.constraint(equalTo: stack.widthAnchor, multiplier: 0.5),
         ])
+        connectNavigationStacks()
+        updateSelection()
+    }
+
+    private func connectNavigationStacks() {
+        let layout = Theme.Layout.TabBar.self
         for navigation in (viewControllers ?? []).compactMap({ $0 as? UINavigationController }) {
             navigation.delegate = self
             if let content = navigation.viewControllers.first as? FloatingTabContent {
@@ -100,7 +117,6 @@ final class FloatingTabBarController: UITabBarController, UINavigationController
                 content.setFloatingTabClearance(layout.height + layout.bottomGap + layout.contentClearance)
             }
         }
-        updateSelection()
     }
 
     override func viewDidLayoutSubviews() {

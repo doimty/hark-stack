@@ -411,6 +411,8 @@ Yahel 补充要求图像仍为空白时转做 token/约束、Telegram 参数、X
 - 底栏：`FloatingTabBarController` 隐藏原贴底bar，在列表内容上叠加独立圆角 `systemThinMaterial`；选中项内胶囊高亮，两项相同触控/字号/图形比例。内容延伸到底部，滚动余量80使末行可移至胶囊上方，push后隐藏并在返回恢复。尺寸依据和64/360/16/8/6/20/24/11等token见[uikit-scale.md](uikit-scale.md)新增行；是iOS15材质模拟，不调用Liquid Glass API。
 - 验证：新增本地保存失败→账号/凭据回滚→重试、读取失败与真实过期区分、错误域分类、刷新按住/短拉/越线收回/迟到事件、窄宽底栏材质/居中/内容穿底/push-pop单测。XCUITest真实拖动后按住2秒，Debug Simulator只记录真实URLProtocol请求和超过阈值的采样；要求按住请求=0、松手后增加、短拉不增加，并在列表与聊天均执行。两色真实过期账号Google重新授权、输入发送按钮恢复，以及底栏切换/滚动截图纳入46页门槛。Linux Swift语法解析通过；本机交叉工具链因SwiftShims缺失无法typecheck，不能计为iOS构建通过，完整验证待新预览CI。
 
+首轮预览 `368c124` / CI `49965703101` 是实际单测失败，非排队取消：101项执行、11条断言失败，UI/IPA跳过。精确59,542,796字节的单测artifact `17075213876` 已下载，SHA256 `f129fbc8b0a81a7e6e7a7708b4f62f1170473b316b9ac3879a8cb3c073a934e2` 与GitHub匹配；登录恢复3项、刷新2项均通过。底栏10条断言揭示子导航赋值晚于容器viewDidLoad、设置滚动余量/导航委托未连接，以及UIImageView的SF Symbol alignment insets让图框长到25…26.33。修为viewControllers赋值后连接、24pt普通容器内手工居中20pt图形；不降低原断言。另更新旧“已读写入失败”的固定文本断言，要求包含具体本机原因；保留原文件/内存不变断言。修复提交须独立完整CI。
+
 ## 待办顺序
 
 1. 优先完成 Yahel 10:52 的三项真机反馈：过期重登阻断、松手刷新、悬浮玻璃底栏；仅推`feat/ui-scale-preview`，等新提交单测/UI点击/46页截图artifact/设备IPA全部成功并检查产物。`dc92906`/CI49941405143作为旧基线保留、不重跑。main仍`4bb870d`，本轮不合main，等Yahel装机确认；旧34页非目视报告不冒充新代码已验。CI观察超时或暂时查不到不是运行失败。

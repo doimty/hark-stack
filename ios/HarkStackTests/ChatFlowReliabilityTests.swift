@@ -78,7 +78,8 @@ final class ChatFlowReliabilityTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), before)
         XCTAssertEqual(store.account(id: account.id), expected)
         XCTAssertEqual(state.displayed, account)
-        XCTAssertEqual(errors, ["未能标记为已读：保存失败，请检查剩余空间后重试"])
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertTrue(errors[0].hasPrefix("未能标记为已读：保存失败，请检查剩余空间后重试："))
         try FileManager.default.removeItem(at: blocked)
         state.markDisplayed([1], in: store) { XCTFail($0) }
         expected.unreadCount = 0
