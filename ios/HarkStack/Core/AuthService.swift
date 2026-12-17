@@ -20,9 +20,10 @@ enum AuthService {
         return nil
     }
 
-    static func loadSession(store: AccountStore, account: Account) throws -> Session {
+    static func loadSession(store: AccountStore, account: Account,
+                            loadPacket: (String) throws -> String? = KeychainVault.load) throws -> Session {
         if account.expired { throw HarkError("请重新登录") }
-        let packetRaw = try KeychainVault.load(id: account.id)
+        let packetRaw = try loadPacket(account.id)
         if let packetRaw,
            let data = packetRaw.data(using: .utf8),
            let packet = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -60,8 +61,19 @@ enum AuthService {
 
     /// Shared tail of every login channel: verify identity, bind subject,
     /// store vault packet, insert/update account. `raw` is cookie-array JSON.
+    struct LoginDependencies {
+        var status: (String, HarkAPI.CookieSink?) async -> ProtocolOutcome<HarkAccountStatus> = {
+            await AccountStatusService.fetchAccountStatus(cookieHeader: $0, sink: $1)
+        }
+        var loadPacket: (String) throws -> String? = KeychainVault.load
+        var storePacket: (String, String) throws -> Void = KeychainVault.store
+        var removePacket: (String) throws -> Void = KeychainVault.remove
+        var writeCookies: (String) -> Void = CookieSync.writeToSystemStores
+    }
+
     static func finishLogin(store: AccountStore, raw inputRaw: String,
-                            existingId: String?) async throws -> Account {
+                            existingId: String?,
+                            dependencies: LoginDependencies = LoginDependencies()) async throws -> Account {
         let previous = existingId.flatMap { store.account(id: $0) }
         if existingId != nil && previous == nil {
             throw HarkError("账号不存在或为只读记录")
@@ -71,7 +83,7 @@ enum AuthService {
         }
         let sink = HarkAPI.CookieSink()
         let status: HarkAccountStatus
-        switch await AccountStatusService.fetchAccountStatus(cookieHeader: header, sink: sink) {
+        switch await dependencies.status(header, sink) {
         case .ok(let s):
             status = s
         case .needsAuth(let m), .unavailable(let m), .failed(let m), .staleApproval(let m):
@@ -92,28 +104,41 @@ enum AuthService {
             raw = merged
         }
         let id = existingId ?? UUID().uuidString.lowercased()
-        try KeychainVault.store(id: id, packet: packetJSON(subject: key, data: raw))
-        CookieSync.writeToSystemStores(rawCookieJSON: raw)
-        let email = status.email ?? ""
-        if previous != nil {
-            return try store.update(id: id) {
-                $0.expired = false
-                $0.email = email
-                $0.quota = status.quotaDetail
-            }
-        }
-        let alias = status.name
-            ?? email.split(separator: "@").first.map(String.init)
-            ?? "Hark"
-        let account = Account(id: id, alias: alias, email: email, subject: key,
-                              expired: false, quota: status.quotaDetail,
-                              messages: [], threadUrl: nil, approval: nil)
+        let oldPacket = try dependencies.loadPacket(id)
         do {
-            try store.insert(account)
+            try dependencies.storePacket(id, packetJSON(subject: key, data: raw))
         } catch {
-            try? KeychainVault.remove(id: id)
-            throw error
+            throw HarkError("已验证 Hark 身份，但未能保存登录信息：\(HarkAPI.describe(error))")
         }
+        let email = status.email ?? ""
+        let account: Account
+        do {
+            if previous != nil {
+                account = try store.update(id: id) {
+                    $0.expired = false
+                    $0.email = email
+                    $0.quota = status.quotaDetail
+                }
+            } else {
+                let alias = status.name
+                    ?? email.split(separator: "@").first.map(String.init)
+                    ?? "Hark"
+                account = Account(id: id, alias: alias, email: email, subject: key,
+                                  expired: false, quota: status.quotaDetail,
+                                  messages: [], threadUrl: nil, approval: nil)
+                try store.insert(account)
+            }
+        } catch {
+            let reason = HarkAPI.describe(error)
+            do {
+                if let oldPacket { try dependencies.storePacket(id, oldPacket) }
+                else { try dependencies.removePacket(id) }
+            } catch {
+                throw HarkError("已验证 Hark 身份，但本机保存失败：\(reason)；恢复原登录信息也失败：\(HarkAPI.describe(error))")
+            }
+            throw HarkError("已验证 Hark 身份，但未能保存到本机：\(reason)。原账号已保留，请重试")
+        }
+        dependencies.writeCookies(raw)
         return account
     }
 

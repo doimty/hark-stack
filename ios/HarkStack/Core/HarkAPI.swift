@@ -18,9 +18,10 @@ enum ProtocolOutcome<T> {
     case unavailable(String)
 }
 
-struct HarkError: Error, CustomStringConvertible {
+struct HarkError: Error, LocalizedError, CustomStringConvertible {
     let message: String
     var description: String { message }
+    var errorDescription: String? { message }
     init(_ message: String) { self.message = message }
 }
 
@@ -158,20 +159,34 @@ final class HarkAPI {
 
     /// Describe a transport error distinguishing timeout / connect / DNS.
     static func describe(_ error: Error) -> String {
+        if let error = error as? HarkError { return error.message }
+        if let error = error as? AccountStore.StoreError { return error.description }
+        if let error = error as? KeychainVault.VaultError { return error.description }
+        if error is CancellationError { return "已取消" }
         let ns = error as NSError
-        let detail = String(ns.localizedDescription.prefix(160))
+        guard ns.domain == NSURLErrorDomain else {
+            if ns.domain == NSCocoaErrorDomain || ns.domain == NSPOSIXErrorDomain {
+                return AccountStore.storageReason(error)
+            }
+            return "操作未完成（代码 \(ns.code)），请重试"
+        }
         switch ns.code {
         case NSURLErrorTimedOut:
-            return "请求超时：\(detail)"
+            return "连接 app.hark.com 超时，请检查网络或代理后重试"
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
-            return "无法解析域名（DNS）：\(detail)"
+            return "无法解析 app.hark.com（DNS），请检查网络或代理设置"
+        case NSURLErrorNotConnectedToInternet:
+            return "设备未连接互联网，请检查 Wi-Fi 或蜂窝网络"
+        case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted,
+             NSURLErrorServerCertificateHasBadDate, NSURLErrorServerCertificateHasUnknownRoot:
+            return "无法与 app.hark.com 建立安全连接，请检查设备时间及代理证书"
         case NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost,
-             NSURLErrorNotConnectedToInternet, NSURLErrorSecureConnectionFailed:
-            return "连接失败：\(detail)"
+             NSURLErrorDataNotAllowed:
+            return "无法连接 app.hark.com，请检查网络、VPN 或代理设置"
         case NSURLErrorCancelled:
             return "已取消"
         default:
-            return "网络错误：\(detail)"
+            return "连接 app.hark.com 失败（网络代码 \(ns.code)），请检查网络或代理"
         }
     }
 

@@ -25,7 +25,7 @@ enum LoginFlow {
         do {
             lease = try ChatService.shared.beginLogin(existingId: existingId)
         } catch {
-            completion(.failure((error as? HarkError) ?? HarkError(String(describing: error))))
+            completion(.failure(HarkError(HarkAPI.describe(error))))
             return
         }
         let complete: (Result<Account, HarkError>) -> Void = { result in
@@ -49,7 +49,7 @@ enum LoginFlow {
                         DispatchQueue.main.async { complete(.failure(e)) }
                     } catch {
                         DispatchQueue.main.async {
-                            complete(.failure(HarkError(String(describing: error))))
+                            complete(.failure(HarkError(HarkAPI.describe(error))))
                         }
                     }
                 }
@@ -125,7 +125,7 @@ enum LoginFlow {
                 DispatchQueue.main.async { completion(.failure(e)) }
             } catch {
                 DispatchQueue.main.async {
-                    completion(.failure(HarkError("无法发起 Hark 登录：\(HarkAPI.describe(error))")))
+                    completion(.failure(HarkError("Hark 登录未完成：\(HarkAPI.describe(error))")))
                 }
             }
         }

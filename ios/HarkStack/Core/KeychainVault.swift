@@ -29,7 +29,7 @@ enum KeychainVault {
         set { UserDefaults.standard.set(newValue, forKey: fallbackFlagKey) }
     }
 
-    enum VaultError: Error, CustomStringConvertible {
+    enum VaultError: Error, LocalizedError, CustomStringConvertible {
         case keychain(OSStatus)
         case io(String)
         var description: String {
@@ -38,6 +38,7 @@ enum KeychainVault {
             case .io(let m): return m
             }
         }
+        var errorDescription: String? { description }
     }
 
     static func store(id: String, packet: String) throws {
@@ -73,7 +74,7 @@ enum KeychainVault {
         #if DEBUG && targetEnvironment(simulator)
         if UIAutomation.enabled { return UIAutomation.loadPacket(id: id) }
         #endif
-        if useFileFallback { return fileLoad(id: id) }
+        if useFileFallback { return try fileLoad(id: id) }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -87,7 +88,7 @@ enum KeychainVault {
         if status == errSecItemNotFound { return nil }
         if status == errSecMissingEntitlement {
             useFileFallback = true
-            return fileLoad(id: id)
+            return try fileLoad(id: id)
         }
         guard status == errSecSuccess else { throw VaultError.keychain(status) }
         guard let data = item as? Data else { return nil }
@@ -135,15 +136,20 @@ enum KeychainVault {
             var u = url
             try? u.setResourceValues(values)
         } catch {
-            throw VaultError.io("保存登录信息失败：\(error.localizedDescription)")
+            throw VaultError.io("保存登录信息失败：\(AccountStore.storageReason(error))")
         }
     }
 
-    private static func fileLoad(id: String) -> String? {
-        guard let dir = try? fallbackDir(),
-              let data = try? Data(contentsOf: dir.appendingPathComponent(id + ".packet"))
-        else { return nil }
-        return String(data: data, encoding: .utf8)
+    private static func fileLoad(id: String) throws -> String? {
+        do {
+            let dir = try fallbackDir()
+            let data = try Data(contentsOf: dir.appendingPathComponent(id + ".packet"))
+            return String(data: data, encoding: .utf8)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        } catch {
+            throw VaultError.io("读取本机登录信息失败：\(AccountStore.storageReason(error))")
+        }
     }
 
     private static func fileRemove(id: String) {

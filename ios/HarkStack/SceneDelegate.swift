@@ -38,7 +38,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             image: UIImage(systemName: "gearshape", withConfiguration: tabSymbol),
             selectedImage: UIImage(systemName: "gearshape.fill", withConfiguration: tabSymbol))
 
-        let tabs = UITabBarController()
+        let tabs = FloatingTabBarController()
         tabs.viewControllers = [chatsNav, settingsNav]
         tabs.tabBar.tintColor = Theme.accent
         tabs.tabBar.unselectedItemTintColor = Theme.text2

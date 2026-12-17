@@ -40,6 +40,10 @@ required += [f"{screen}-{style}" for style in ["light", "dark"] for screen in [
     "chat-sent", "attachments-grid", "account-info", "chat-generating-stop",
     "chat-stopped", "chat-sync-failure", "chat-sync-dismissed", "chat-title-long", "chat-multiline",
 ]]
+required += [f"{screen}-{style}" for style in ["light", "dark"] for screen in [
+    "tabs-glass-chats", "tabs-glass-scrolled", "tabs-glass-settings", "login-expired-recovered",
+]]
+required += [f"refresh-{phase}-{screen}" for screen in ["accounts", "chat"] for phase in ["short", "released"]]
 screens = {}
 for name in required:
     files = {file for strings, files in records

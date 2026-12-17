@@ -2,7 +2,7 @@ import UIKit
 
 /// TG-style settings tab: account list entries into account info,
 /// plus about. Root of the second tab.
-final class SettingsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+final class SettingsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, FloatingTabContent {
     private let store: AccountStore
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
 
@@ -12,12 +12,18 @@ final class SettingsViewController: UIViewController, UITableViewDataSource, UIT
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    func setFloatingTabClearance(_ clearance: CGFloat) {
+        tableView.contentInset.bottom = clearance
+        tableView.verticalScrollIndicatorInsets.bottom = clearance
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "设置"
         navigationItem.backButtonTitle = "设置"
         view.backgroundColor = Theme.bgGrouped
         tableView.dataSource = self
+        tableView.accessibilityIdentifier = "settings.list"
         tableView.delegate = self
         tableView.backgroundColor = Theme.bgGrouped
         tableView.separatorColor = Theme.sep

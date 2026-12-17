@@ -1,5 +1,6 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
+import UIKit
 
 /// Deterministic service boundaries for XCUITest, never compiled into a device
 /// build. The actual controllers, WebKit form, browser and chat service run.
@@ -8,6 +9,69 @@ enum UIAutomation {
     private static let lock = NSLock()
     private static var packets: [String: String] = [:]
     private static var sent: [[String: Any]] = []
+    private static var requestCounts: [String: Int] = [:]
+    private static var requestsWhileDragging = 0
+    private static var dragging = false
+    private static var observedPath = ""
+    private static var gestureStartRequests = 0
+    private static var heldSamples = 0
+    private static var baselineInset: CGFloat = 0
+    private static var releasedDistance: CGFloat = 0
+    private static weak var refreshScroll: UIScrollView?
+    private static var refreshTimer: Timer?
+
+    /// Records real URLProtocol requests during the physical XCUITest drag.
+    /// The timer proves the finger stayed beyond the threshold before release.
+    static func beginRefreshGesture(in scroll: UIScrollView) {
+        lock.lock()
+        dragging = true
+        requestsWhileDragging = 0
+        observedPath = scroll.accessibilityIdentifier == "accounts.list" ? "/api/billing/summary" : "/api/sync/poll"
+        gestureStartRequests = requestCounts[observedPath, default: 0]
+        lock.unlock()
+        heldSamples = 0
+        baselineInset = scroll.adjustedContentInset.top
+        releasedDistance = 0
+        refreshScroll = scroll
+        refreshTimer?.invalidate()
+        refreshTimer = Timer(timeInterval: 0.05, repeats: true) { _ in
+            if scroll.isDragging && -scroll.contentOffset.y - baselineInset >= Theme.Layout.Refresh.releaseDistance {
+                heldSamples += 1
+            }
+            publishRefreshObservation()
+        }
+        RunLoop.main.add(refreshTimer!, forMode: .common)
+        publishRefreshObservation()
+    }
+
+    static func endRefreshGesture() {
+        if let scroll = refreshScroll { releasedDistance = max(0, -scroll.contentOffset.y - baselineInset) }
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        lock.lock(); dragging = false; lock.unlock()
+        publishRefreshObservation()
+    }
+
+    static func recordRequest(_ request: URLRequest) {
+        let path = request.url?.path ?? ""
+        lock.lock()
+        requestCounts[path, default: 0] += 1
+        if dragging && path == observedPath { requestsWhileDragging += 1 }
+        lock.unlock()
+        DispatchQueue.main.async { publishRefreshObservation() }
+    }
+
+    private static func publishRefreshObservation() {
+        guard let scroll = refreshScroll else { return }
+        lock.lock()
+        let value: [String: Any] = ["requests": requestCounts[observedPath, default: 0],
+                                  "before": gestureStartRequests, "whileHeld": requestsWhileDragging,
+                                  "dragging": dragging, "thresholdSamples": heldSamples,
+                                  "releaseDistance": Double(releasedDistance)]
+        lock.unlock()
+        let data = try! JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+        scroll.accessibilityValue = String(data: data, encoding: .utf8)
+    }
     static let cookie = HTTPCookie(properties: [
         .name: "session_token", .value: "ui-test-only", .domain: "app.hark.com",
         .path: "/", .secure: "TRUE", .expires: Date().addingTimeInterval(3600),
@@ -61,7 +125,7 @@ enum UIAutomation {
                     : String(format: "UI 会话 %02d", index + 1)
                 var account = Account(id: id, alias: title,
                                       email: "fixture\(index)@example.invalid", subject: "id:ui-fixture-\(index)",
-                                      expired: false, quota: quota, messages: messages,
+                                      expired: ProcessInfo.processInfo.arguments.contains("--fixture-expired"), quota: quota, messages: messages,
                                       threadUrl: "https://app.hark.com/chat/ui-fixture", approval: nil)
                 // Include ordinary, muted and wide unread badges in list evidence.
                 if index < 3 {
@@ -122,7 +186,8 @@ enum UIAutomation {
         case "/api/auth/desktop-sign-in/redeem":
             value = ["cookies": try JSONSerialization.jsonObject(with: Data(rawCookies.utf8))]
         case "/api/auth/get-session":
-            value = ["user": ["id": "ui-fixture", "email": "ui@example.invalid", "name": "UI 测试账号"]]
+            let subject = ProcessInfo.processInfo.arguments.contains("--fixture-expired") ? "ui-fixture-0" : "ui-fixture"
+            value = ["user": ["id": subject, "email": "ui@example.invalid", "name": "UI 测试账号"]]
         case "/api/billing/summary":
             value = ["meters": ["dailyLimit": 100, "dailyUsed": 25]]
         case "/api/conversations/main":
@@ -165,6 +230,7 @@ final class UIAutomationProtocol: URLProtocol {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        UIAutomation.recordRequest(request)
         do {
             if UIAutomation.failsSync, request.url?.path == "/api/sync/poll" {
                 let response = HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: "HTTP/1.1",

@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 /// Port of storage.rs Store: hark-v1.json in Application Support,
 /// atomic write via temp+rename, schema v2 stamped on save.
@@ -11,9 +12,11 @@ final class AccountStore {
         return AccountStore()
     }()
 
-    struct StoreError: Error, CustomStringConvertible {
+    struct StoreError: Error, LocalizedError, CustomStringConvertible {
         let message: String
-        var description: String { message }
+        var cause: String? = nil
+        var description: String { cause.map { "\(message)：\($0)" } ?? message }
+        var errorDescription: String? { description }
     }
 
     private struct DataFile: Codable {
@@ -174,16 +177,16 @@ final class AccountStore {
                                                     withIntermediateDirectories: true)
             let temp = fileURL.deletingPathExtension().appendingPathExtension("tmp")
             try bytes.write(to: temp, options: [.atomic])
-            // .atomic already renames over destination when writing to temp in
-            // same dir; move into place to match Rust temp+rename semantics.
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                _ = try FileManager.default.replaceItemAt(fileURL, withItemAt: temp)
-            } else {
-                try FileManager.default.moveItem(at: temp, to: fileURL)
+            // Same-directory POSIX rename is atomic for both first save and
+            // replacement. Foundation replaceItemAt performs extra metadata /
+            // replacement operations that can fail on older iOS sandboxes.
+            if rename(temp.path, fileURL.path) != 0 {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
             }
         } catch {
             lock.unlock()
-            throw StoreError(message: "保存失败，请检查剩余空间后重试")
+            throw StoreError(message: "保存失败，请检查剩余空间后重试",
+                             cause: Self.storageReason(error))
         }
         data = next
         lock.unlock()
@@ -232,5 +235,35 @@ final class AccountStore {
 
     func setProxyUrl(_ url: String?) throws {
         try change { data in data.proxyUrl = url }
+    }
+
+    /// Retain the actual failure category without exposing sandbox paths or
+    /// Swift type names to the user. Numeric codes are supplemental evidence.
+    static func storageReason(_ error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == NSCocoaErrorDomain {
+            switch ns.code {
+            case NSFileWriteOutOfSpaceError: return "本机存储空间不足"
+            case NSFileWriteNoPermissionError, NSFileReadNoPermissionError:
+                return "无法访问本机文件，请解锁设备后重试"
+            case NSFileWriteFileExistsError: return "本机保存位置被其他文件占用"
+            case NSFileNoSuchFileError, NSFileReadNoSuchFileError: return "本机保存文件或目录不存在"
+            default: break
+            }
+        }
+        if ns.domain == NSPOSIXErrorDomain {
+            switch Int32(ns.code) {
+            case ENOSPC: return "本机存储空间不足"
+            case EACCES, EPERM: return "没有访问本机文件的权限"
+            case EISDIR, ENOTDIR: return "本机保存位置的文件类型不正确"
+            case ENOENT: return "本机保存文件或目录不存在"
+            case EROFS: return "本机保存位置为只读"
+            default: break
+            }
+        }
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return storageReason(underlying)
+        }
+        return "本机文件操作失败（代码 \(ns.code)）"
     }
 }

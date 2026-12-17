@@ -3,7 +3,7 @@ import UIKit
 /// TG-style chat list: 54pt gradient avatars, name + time right-aligned,
 /// one-line preview with sender prefix, unread badge pill, pin/mute states,
 /// swipe actions (pin/mute/rename/export/delete), separator aligned with the title.
-final class AccountListViewController: UIViewController, UITableViewDataSource, UITableViewDelegate,
+final class AccountListViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, FloatingTabContent,
                                        UISearchResultsUpdating {
     private let store: AccountStore
     private let tableView = UITableView(frame: .zero, style: .plain)
@@ -30,6 +30,11 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func setFloatingTabClearance(_ clearance: CGFloat) {
+        tableView.contentInset.bottom = clearance
+        tableView.verticalScrollIndicatorInsets.bottom = clearance
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -63,8 +68,8 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
         tableView.rowHeight = Theme.Layout.rowHeight
         tableView.sectionHeaderTopPadding = 0
         tableView.keyboardDismissMode = .onDrag
-        let refresh = UIRefreshControl()
-        refresh.addTarget(self, action: #selector(pullRefresh), for: .valueChanged)
+        let refresh = ReleaseRefreshControl()
+        refresh.onRefresh = { [weak self] in self?.pullRefresh() }
         tableView.refreshControl = refresh
         view.addSubview(tableView)
         tableView.translatesAutoresizingMaskIntoConstraints = false
@@ -338,6 +343,14 @@ final class AccountListViewController: UIViewController, UITableViewDataSource, 
     }
 
     private var refreshingQuota = false
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        (tableView.refreshControl as? ReleaseRefreshControl)?.dragBegan(in: scrollView)
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        (tableView.refreshControl as? ReleaseRefreshControl)?.dragEnded(in: scrollView)
+    }
 
     @objc private func pullRefresh() {
         guard !refreshingQuota else { return }

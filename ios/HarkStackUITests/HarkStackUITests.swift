@@ -54,6 +54,110 @@ final class HarkStackUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    private func refreshObservation(_ scroll: XCUIElement) -> [String: Any] {
+        guard let text = scroll.value as? String, let data = text.data(using: .utf8),
+              let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return value
+    }
+
+    func testPullRefreshWaitsForReleaseAndCancelsShortPull() {
+        for chat in [false, true] {
+            launch(accounts: true)
+            let name = chat ? "chat" : "accounts"
+            if chat { tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"]) }
+            let scroll = app.tables[chat ? "chat.messages" : "accounts.list"]
+            XCTAssertTrue(scroll.waitForExistence(timeout: 15))
+            if chat {
+                XCTAssertTrue(element("message.text.fixture-assistant").waitForExistence(timeout: 15))
+            }
+            // Start below the navigation/search area, not on a tappable control.
+            let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 35)),
+                        withVelocity: .slow, thenHoldForDuration: 1)
+            let short = refreshObservation(scroll)
+            XCTAssertEqual(short["whileHeld"] as? Int, 0)
+            XCTAssertEqual(short["thresholdSamples"] as? Int, 0)
+            let noRefresh = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let value = self.refreshObservation(scroll)
+                return (value["requests"] as? Int ?? -1) > (short["before"] as? Int ?? -1)
+            }, object: nil)
+            noRefresh.isInverted = true
+            XCTAssertEqual(XCTWaiter.wait(for: [noRefresh], timeout: 1.5), .completed)
+            capture("refresh-short-\(name)")
+            let longStart = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            longStart.press(forDuration: 0.1, thenDragTo: longStart.withOffset(CGVector(dx: 0, dy: 330)),
+                            withVelocity: .slow, thenHoldForDuration: 2)
+            let released = refreshObservation(scroll)
+            XCTAssertEqual(released["dragging"] as? Bool, false)
+            XCTAssertGreaterThanOrEqual(released["thresholdSamples"] as? Int ?? 0, 10,
+                                        "Must actually hold past the threshold for at least 0.5 seconds")
+            XCTAssertEqual(released["whileHeld"] as? Int, 0, "No service requests while finger is held")
+            XCTAssertGreaterThanOrEqual(released["releaseDistance"] as? Double ?? 0, 100)
+            let startsAfterRelease = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let value = self.refreshObservation(scroll)
+                return (value["requests"] as? Int ?? -1) > (released["before"] as? Int ?? -1)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [startsAfterRelease], timeout: 20), .completed)
+            let observation = XCTAttachment(string: String(describing: refreshObservation(scroll)))
+            observation.name = "refresh-release-\(name)-observation"
+            observation.lifetime = .keepAlways
+            add(observation)
+            capture("refresh-released-\(name)")
+        }
+    }
+
+    func testFloatingGlassTabsAndExpiredAccountReauthentication() {
+        for dark in [false, true] {
+            let style = dark ? "dark" : "light"
+            launch(accounts: true, dark: dark, fixtures: ["--fixture-expired"])
+            let capsule = element("tabs.glass")
+            let chats = app.buttons["tabs.chats"], settings = app.buttons["tabs.settings"]
+            XCTAssertTrue(capsule.waitForExistence(timeout: 15))
+            XCTAssertEqual(capsule.frame.height, 64, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(capsule.frame.minX, 16)
+            XCTAssertLessThanOrEqual(capsule.frame.maxX, app.frame.maxX - 16)
+            XCTAssertLessThan(capsule.frame.maxY, app.frame.maxY - 8)
+            XCTAssertTrue(chats.isSelected)
+            XCTAssertGreaterThanOrEqual(chats.frame.height, 44)
+            let list = app.tables["accounts.list"]
+            XCTAssertGreaterThan(list.frame.maxY, capsule.frame.maxY, "List must extend behind the glass")
+            capture("tabs-glass-chats-\(style)")
+            list.swipeUp()
+            capture("tabs-glass-scrolled-\(style)")
+            tap(settings)
+            XCTAssertTrue(settings.isSelected)
+            XCTAssertFalse(chats.isSelected)
+            XCTAssertTrue(app.tables["settings.list"].waitForExistence(timeout: 5))
+            capture("tabs-glass-settings-\(style)")
+            tap(chats)
+            // Use a fresh root position after the scroll / tab round trip.
+            launch(accounts: true, dark: dark, fixtures: ["--fixture-expired"])
+            tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
+            XCTAssertFalse(app.buttons["tabs.chats"].isHittable, "Chat push must hide the overlay")
+            tap(app.buttons["chat.send"])
+            tap(app.buttons["login.google"])
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            if springboard.alerts.firstMatch.waitForExistence(timeout: 3) {
+                let allow = springboard.alerts.firstMatch.buttons.matching(
+                    NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
+                if allow.exists { allow.tap() }
+            }
+            let link = app.links["Continue Google"]
+            XCTAssertTrue(link.waitForExistence(timeout: 15))
+            tap(link)
+            let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                let send = self.app.buttons["chat.send"]
+                return !send.exists || !send.isHittable
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 20), .completed)
+            XCTAssertFalse(app.alerts["登录失败"].exists)
+            tap(app.textViews["chat.input"])
+            app.textViews["chat.input"].typeText("Reauthenticated")
+            XCTAssertEqual(app.buttons["chat.send"].label, "发送")
+            capture("login-expired-recovered-\(style)")
+        }
+    }
+
     func testLoginEntrancesBrowserAndEmailForm() {
         for provider in ["google", "apple"] {
             launch()

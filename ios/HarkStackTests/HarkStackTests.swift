@@ -323,7 +323,8 @@ final class ReliabilityTests: XCTestCase {
         for change in changes {
             var errors: [String] = []
             XCTAssertFalse(change.save(id: account.id, in: store) { errors.append($0) })
-            XCTAssertEqual(errors, [failure])
+            XCTAssertEqual(errors.count, 1)
+            XCTAssertTrue(errors[0].hasPrefix(failure + "："), "Must retain the local failure reason")
         }
         XCTAssertThrowsError(try service.renameAccount(accountId: account.id, alias: "工作")) {
             XCTAssertEqual(($0 as? AccountStore.StoreError)?.message, failure)

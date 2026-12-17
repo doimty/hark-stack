@@ -52,7 +52,7 @@ enum Theme {
         static let small = Space.regular
         static let navigation: CGFloat = 18
         static let attachment: CGFloat = 20
-        static let tab: CGFloat = 24
+        static let tab: CGFloat = 20
         static let send: CGFloat = 15
         static let stop: CGFloat = 11
         static let banner: CGFloat = 16
@@ -150,6 +150,21 @@ enum Theme {
             static let gap = Space.xxs
             static let stripInsets = NSDirectionalEdgeInsets(
                 top: Space.small, leading: Space.medium, bottom: Space.small, trailing: Space.medium)
+        }
+
+        enum Refresh {
+            static let releaseDistance: CGFloat = 100
+        }
+
+        enum TabBar {
+            static let height: CGFloat = 64
+            static let maximumWidth: CGFloat = 360
+            static let sideInset = Space.page
+            static let bottomGap = Space.medium
+            static let selectionInset = Space.small
+            static let iconBox: CGFloat = 24
+            static let titleGap = Space.xxs
+            static let contentClearance = Space.medium
         }
 
         // Telegram-iOS 871072ba, ChatTextInputPanelNode (17pt font, compact width).
@@ -260,6 +275,7 @@ enum Theme {
     static let composerBg = dynAlpha(0xFFFFFF, 0.86, 0x363C45, 0.88)
     static let glassFill = dynAlpha(0xFFFFFF, 0.44, 0x223242, 0.46)
     static let glassStroke = dynAlpha(0xFFFFFF, 0.70, 0x8DABC4, 0.22)
+    static let tabSelection = dynAlpha(0x007AFF, 0.12, 0x52A8FF, 0.22)
 
     @MainActor static func round(_ view: UIView, radius: CGFloat = Layout.groupRadius) {
         view.layer.cornerCurve = .continuous

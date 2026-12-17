@@ -737,6 +737,16 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         markDisplayedRowsReadIfNeeded()
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        guard scrollView === tableView else { return }
+        (tableView.refreshControl as? ReleaseRefreshControl)?.dragBegan(in: scrollView)
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        guard scrollView === tableView else { return }
+        (tableView.refreshControl as? ReleaseRefreshControl)?.dragEnded(in: scrollView)
+    }
+
 
     // MARK: empty state + sync
 
@@ -780,8 +790,8 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
             stack.topAnchor.constraint(equalTo: emptyView.topAnchor, constant: Theme.Space.large),
             stack.bottomAnchor.constraint(equalTo: emptyView.bottomAnchor, constant: -Theme.Space.large),
         ])
-        let refresh = UIRefreshControl()
-        refresh.addTarget(self, action: #selector(pullSync), for: .valueChanged)
+        let refresh = ReleaseRefreshControl()
+        refresh.onRefresh = { [weak self] in self?.pullSync() }
         tableView.refreshControl = refresh
     }
 
