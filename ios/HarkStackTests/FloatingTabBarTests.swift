@@ -7,7 +7,18 @@ final class FloatingTabBarTests: XCTestCase {
         [view] + view.subviews.flatMap { descendants($0) }
     }
 
-    @MainActor func testFloatingMaterialHasCenteredControlsAndContentUnderlayAtNarrowWidths() throws {
+    @MainActor private func waitForNavigation(_ navigation: UINavigationController,
+                                             showing controller: UIViewController,
+                                             capsule: UIView, hidden: Bool) async {
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            navigation.visibleViewController === controller &&
+                controller.viewIfLoaded?.window != nil &&
+                navigation.transitionCoordinator == nil && capsule.isHidden == hidden
+        }, object: nil)
+        await fulfillment(of: [settled], timeout: 5)
+    }
+
+    @MainActor func testFloatingMaterialHasCenteredControlsAndContentUnderlayAtNarrowWidths() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = AccountStore(directory: directory)
@@ -20,6 +31,9 @@ final class FloatingTabBarTests: XCTestCase {
         window.rootViewController = tabs
         window.isHidden = false
         defer { window.isHidden = true }
+        let capsule = try XCTUnwrap(descendants(tabs.view).first { $0.accessibilityIdentifier == "tabs.glass" })
+        await waitForNavigation(navigation, showing: list, capsule: capsule, hidden: false)
+        XCTAssertTrue(navigation.delegate === tabs)
         for width in [CGFloat(320), 390, 440] {
             window.frame.size.width = width
             window.setNeedsLayout()
@@ -40,6 +54,8 @@ final class FloatingTabBarTests: XCTestCase {
             }
             let settingsButton = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "tabs.settings" } as? UIButton)
             settingsButton.sendActions(for: .touchUpInside)
+            let settingsNavigation = try XCTUnwrap(settings.navigationController)
+            await waitForNavigation(settingsNavigation, showing: settings, capsule: capsule, hidden: false)
             tabs.view.layoutIfNeeded()
             XCTAssertEqual(tabs.selectedIndex, 1)
             XCTAssertTrue(settingsButton.isSelected)
@@ -50,13 +66,15 @@ final class FloatingTabBarTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(table.contentInset.bottom, Theme.Layout.TabBar.height)
             let chatsButton = try XCTUnwrap(views.first { $0.accessibilityIdentifier == "tabs.chats" } as? UIButton)
             chatsButton.sendActions(for: .touchUpInside)
+            await waitForNavigation(navigation, showing: list, capsule: capsule, hidden: false)
         }
         let detail = UIViewController()
         detail.hidesBottomBarWhenPushed = true
         navigation.pushViewController(detail, animated: false)
-        let capsule = try XCTUnwrap(descendants(tabs.view).first { $0.accessibilityIdentifier == "tabs.glass" })
+        await waitForNavigation(navigation, showing: detail, capsule: capsule, hidden: true)
         XCTAssertTrue(capsule.isHidden)
         navigation.popViewController(animated: false)
+        await waitForNavigation(navigation, showing: list, capsule: capsule, hidden: false)
         XCTAssertFalse(capsule.isHidden)
     }
 }

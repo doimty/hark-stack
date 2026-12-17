@@ -413,6 +413,8 @@ Yahel 补充要求图像仍为空白时转做 token/约束、Telegram 参数、X
 
 首轮预览 `368c124` / CI `49965703101` 是实际单测失败，非排队取消：101项执行、11条断言失败，UI/IPA跳过。精确59,542,796字节的单测artifact `17075213876` 已下载，SHA256 `f129fbc8b0a81a7e6e7a7708b4f62f1170473b316b9ac3879a8cb3c073a934e2` 与GitHub匹配；登录恢复3项、刷新2项均通过。底栏10条断言揭示子导航赋值晚于容器viewDidLoad、设置滚动余量/导航委托未连接，以及UIImageView的SF Symbol alignment insets让图框长到25…26.33。修为viewControllers赋值后连接、24pt普通容器内手工居中20pt图形；不降低原断言。另更新旧“已读写入失败”的固定文本断言，要求包含具体本机原因；保留原文件/内存不变断言。修复提交须独立完整CI。
 
+第二轮 `8f7abef` / [CI 49967212794](https://github.com/doimty/hark-stack/actions/runs/49967212794) 实际执行101项单测，只剩底栏push后同步读取`isHidden`这一条失败；尺寸、图框、设置余量及其它100项均通过，UI/IPA仍跳过。下载artifact `17076123790`，70,486,957字节、SHA256 `467bbdab4c9324eff3ce47ec612005ea38c19ad826fe3bf5d6f2adf66a7c5d2e` 与GitHub元数据一致，所有ZIP成员CRC通过，证据保存在仓库外`~/.cache/hark-ci-evidence/49967212794/`。日志同时出现测试窗口/页面的unbalanced appearance transitions：测试在同一同步调用内反复切tab并立即push、拆窗，未让UIKit完成真实显隐。此次仅修测试宿主时序：展示、每次切换及push/pop后异步等待真实visibleViewController/窗口/transitionCoordinator与预期胶囊状态，5秒内不满足仍失败；保留所有几何与显隐断言，并新增导航委托身份断言。生产代码不变，需新CI确认，不以宿主解释替代通过证据。main不推进，真实Hark网络与iOS15.1.1仍未验。
+
 ## 待办顺序
 
 1. 优先完成 Yahel 10:52 的三项真机反馈：过期重登阻断、松手刷新、悬浮玻璃底栏；仅推`feat/ui-scale-preview`，等新提交单测/UI点击/46页截图artifact/设备IPA全部成功并检查产物。`dc92906`/CI49941405143作为旧基线保留、不重跑。main仍`4bb870d`，本轮不合main，等Yahel装机确认；旧34页非目视报告不冒充新代码已验。CI观察超时或暂时查不到不是运行失败。
