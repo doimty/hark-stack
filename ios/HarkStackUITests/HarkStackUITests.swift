@@ -201,23 +201,28 @@ final class HarkStackUITests: XCTestCase {
             launch(accounts: true, dark: dark, fixtures: ["--fixture-long-history"])
             tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
             let table = app.tables["chat.messages"]
-            let latest = element("message.text.fixture-assistant")
+            let latestCell = table.cells["message.fixture-assistant"]
+            let latest = latestCell.textViews["message.text.fixture-assistant"]
             XCTAssertTrue(latest.waitForExistence(timeout: 15))
             let input = app.textViews["chat.input"]
             tap(input)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
             var observations: [String] = []
             let latestFits = NSPredicate { _, _ in
-                // Each property can request a separate remote snapshot. Read
-                // each frame once so an observation fits inside the wait even
-                // when each accessibility request takes a second on the runner.
+                // Check the row's hit surface: XCTest can fail to resolve an
+                // activation point on a noneditable UITextView even when its
+                // full frame is visible. Also require the entire row and text
+                // to fit, so a hittable fragment cannot hide clipped content.
                 let started = Date()
                 let messageFrame = latest.frame
+                let cellFrame = latestCell.frame
                 let tableFrame = table.frame
-                let hittable = latest.isHittable
+                let hittable = latestCell.isHittable
                 let fits = hittable && messageFrame.minY >= tableFrame.minY - 1
                     && messageFrame.maxY <= tableFrame.maxY + 1
-                observations.append("elapsed=\(Date().timeIntervalSince(started)) message=\(messageFrame) transcript=\(tableFrame) hittable=\(hittable) fits=\(fits)")
+                    && cellFrame.minY >= tableFrame.minY - 1
+                    && cellFrame.maxY <= tableFrame.maxY + 1
+                observations.append("elapsed=\(Date().timeIntervalSince(started)) message=\(messageFrame) cell=\(cellFrame) transcript=\(tableFrame) cellHittable=\(hittable) fits=\(fits)")
                 return fits
             }
             let atBottom = XCTNSPredicateExpectation(predicate: latestFits, object: nil)
@@ -242,10 +247,13 @@ final class HarkStackUITests: XCTestCase {
             XCTAssertEqual(visibility, .completed,
                            "Growing the composer must keep the latest message above it\n" + observations.joined(separator: "\n"))
             let messageFrame = latest.frame
+            let cellFrame = latestCell.frame
             let tableFrame = table.frame
-            XCTAssertTrue(latest.isHittable)
+            XCTAssertTrue(latestCell.isHittable)
             XCTAssertGreaterThanOrEqual(messageFrame.minY, tableFrame.minY - 1)
             XCTAssertLessThanOrEqual(messageFrame.maxY, tableFrame.maxY + 1)
+            XCTAssertGreaterThanOrEqual(cellFrame.minY, tableFrame.minY - 1)
+            XCTAssertLessThanOrEqual(cellFrame.maxY, tableFrame.maxY + 1)
             XCTAssertEqual(messageFrame.height, originalMessageHeight, accuracy: 1)
             XCTAssertLessThanOrEqual(input.frame.height, 132)
             XCTAssertLessThanOrEqual(tableFrame.maxY, element("chat.composer").frame.minY)
