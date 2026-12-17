@@ -560,9 +560,15 @@ Yahel最新要求“功能先完善，UI自由发挥不用纠结审美”，优�
 
 功能转向前完成的证据门槛负例检查也保留：临时副本基线同时被原gate和既有仓库外完整审计接受；20种损坏/错配/缺页负例中，原gate拒绝4种，另16种只由完整审计拒绝。包括仅PNG签名、CRC损坏/尾随垃圾、缺少/错设备/错用例hierarchy、时间倒置/过长、重复名称及错head/run/摘要；20种均被完整审计拒绝。内层用合成ZIP重新计算合成摘要隔离检测条件，没有将合成文件当GitHub产物或修改原证据。报告`~/.cache/hark-ci-evidence/50067086665/evidence-negative-case-audit.json`，SHA256 `0b4232c5a163c2cba98d17b870f33ea7d6a8944d9654798fdac303f57b4c1f70`；仅说明有限反例下的检测范围，不新增CI gate或宣称全面防错。
 
+`1306e79ec6a0425b4e1abde9f6359f88b4c9819b` 已经核对远端为直接父 `ee8bd1d` 后，以 deploy key 普通快进推至预览；main 仍 `4bb870d`。本轮 [CI 50088436771](https://github.com/doimty/hark-stack/actions/runs/50088436771) 单测 `154427800714`、UI `154431210541` 已实际成功：104 项单测（含新增三项 OAuth 回归）、6 项 UI 声明与日志执行集合完全一致，53 个相关执行源文件与该 SHA 逐字节绑定。单测 artifact `17132397140` 为248,464字节、SHA256 `bfe83e3f58f475438b32d70b9d057b310f958fb1bc4c6a3ffdd3cbf44609c86c`；UI artifact `17136360701` 为62,334,755字节、SHA256 `09f155c4be4fee4311f1079b935df622632a9c09d960d62e215cdbd647c3e3f9`，均下载并核对 GitHub 摘要/字节/ZIP CRC。46 必需页齐全，53 PNG 完整解码且均1320×2868；六个底栏状态360×64、选中区174×52；浅深色过期重登恢复发送；列表/聊天越线按住采样57/55次，whileHeld均0，松手后夹具请求0→20/1→2。单测仍有一条测试窗口 appearance warning，UI未检出所扫描的约束/appearance诊断。证据在同run目录的 `ui-verified.json`、`source-binding.json`、`functional-geometry.json`。图像工具仍空白，未声称目视或真机通过。截至16:12 UTC，设备 IPA 任务 `154451470946` 仍 queued、无steps，不是已取消或失败；整轮尚未通过，不重触发，也不开始下一生产修复。
+
+继续只读审查确认邮箱登录超时缺口：`WebLoginViewController.poll()` 先因 `checking` 或 `webView.isLoading` 返回，再判断600秒期限。若会话 fetch 一直不回传或页面持续加载，期限永远不执行，登录占用也无法通过超时回调释放；此为源码证据，不是已复现的真机故障。待本轮整轮成功后，优先修该判断顺序并测试卡住状态下的超时、只完成一次和重试释放，不以简单算术测试替代控制器路径。
+
+16:13 UTC 终态为 completed/failure，原因是 IPA 排队取消：`154451470946` 于15:58:08…16:13:10等待约15分钟，`conclusion=cancelled`、`runner_id=0`、`steps=[]`；GitHub页面明确提示 “The job was not acquired by Runner of type hosted even after multiple attempts” / “Due to capacity constraints”，并有internal server error。不是设备编译或代码失败，但缺少本SHA的IPA，不能记作整轮成功。原单测/UI证据保留，终态记录为同目录 `terminal-triage.json`。依既有授权，仅以本进度文档提交重新触发完整预览CI，生产/测试/workflow不改，不重跑已经成功的旧run，完整全绿后再继续下一功能项；当前可交付包仍为ee8bd1d。
+
 ## 待办顺序
 
-1. 当前已交付文件为`your_files/Hark-Stack-preview-ee8bd1d-iOS15-unsigned.ipa`，对应CI50067086665全绿；该文件和旧run不改动、不重触发。按新功能优先授权，小步提交OAuth429登录崩溃修复及三项回归，连同累计核对/交付进度推`feat/ui-scale-preview`并等新CI：预计104单测/6项UI/46页截图artifact/设备IPA。main仍`4bb870d`，不合入；不为补一次success制造docs-only循环。
+1. 当前已交付文件为`your_files/Hark-Stack-preview-ee8bd1d-iOS15-unsigned.ipa`，对应CI50067086665全绿；该文件和旧run不改动、不重触发。OAuth429修复1306e79的CI50088436771单测/UI通过，IPA未获得runner即取消；本次只推进度终态记录重新触发完整预览CI，须104单测/6项UI/46页截图artifact/设备IPA全绿，再下载验真交付新包。之后优先修邮箱登录卡住时跳过期限、无法释放占用的问题。main仍`4bb870d`，不合入；正常success记录与下一功能提交合并，不为补一次success制造docs-only循环。
 2. 采用最新功能优先顺序：先检查和修复登录过期重登失败路径，再复核下拉提前触发、底栏交互，之后聊天/账号完整可用；不为等待审美反馈空转。OAuth 429、Rust Cookie边界及照片内存等按功能影响排序，避免抢占前述阻断项。
 3. Yahel 待真机验证本轮过期账号重新授权、按住/短拉/松手刷新、浅深色底栏模糊/滚动/切换，以及聊天/账号功能；保留账号信息网络footer的AX几何交叠候选、窄屏欢迎及设置末行可达性覆盖缺口，实际问题未证实。iPhone13ProMax/iOS15.1.1的真实网络、存储、键盘/安全区、账号信息push-pop与边缘返回单独记录；当前仅声明竖屏，不把compact单测当横屏验收。设备确认不阻挡已授权功能修复；具体反馈到来再逐项处理，不提前合main或冒称真机通过。
 4. 继续逐项核验 Apple/Google/邮箱登录、聊天收发与中断、附件、多账号和额度；静态审查或模拟器测试不代表真实 Hark 或真机行为。
