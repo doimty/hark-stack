@@ -260,6 +260,13 @@ final class HarkStackUITests: XCTestCase {
             tap(input)
             XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
             input.typeText("Hello from UI")
+            // Keyboard events can finish before the accessibility value has
+            // published its last characters. Observe completion without
+            // retyping, then retain the exact draft/send/reply assertions.
+            let completedInput = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (input.value as? String) == "Hello from UI"
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [completedInput], timeout: 5), .completed)
             XCTAssertEqual(input.value as? String, "Hello from UI")
             XCTAssertTrue(send.waitForExistence(timeout: 5))
             XCTAssertTrue(send.isEnabled && send.isHittable)
