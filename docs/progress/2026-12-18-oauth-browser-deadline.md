@@ -15,3 +15,17 @@
 推送前须核对远端预览是直接父提交，deploy key SSH 普通快进推预览，等待新 CI 三项全绿并独立验真原始日志、65 页截图/完整 PNG、设备 IPA 后再交付。未完成 CI 不写成通过；排队取消先读 runner/steps/注释，仅容量取消按授权最小记录重试，实际失败保留证据修复。成功结果先本地追加，随下一个功能提交发布，避免纯成功记录重复构建。
 
 原 `docs/GOAL-PROGRESS.md` 恢复草稿逐字节保留（SHA256 `77ad50b9b5d1c1dccdf6c69fa674d8e8e684a474dd07f2a42efcb9d1b28b136c`），进度按既有方式列于本伴随文件；两个 quick 文件保持未跟踪及原摘要，不提交或删除。名称、README 声明、图标及 main 不变。目视工具此前返回空白，实际目视验收、真实 Hark/代理网络/Keychain 及 iOS15.1.1 真机仍未完成；本轮需新 Simulator 证据。goal 保持 active。
+
+## 本轮完整 CI 与交付
+
+实现提交 `1a7c4639a21fa43d057a58c0fbc1f999d3abcd25` 推前通过 deploy-key SSH 核对远端预览恰为直接父 `5af0d06`、main 仍 `4bb870d`，普通快进推预览。CI [50292958576](https://github.com/doimty/hark-stack/actions/runs/50292958576) attempt 1 已 completed/success；单测 job `155127468323`、UI `155130466985`、设备 IPA `155141154054` 全部取得 runner，相关步骤实际成功。观察脚本一次被终止后只读重查同 run，未重新构建。
+
+128 项 XCTest 声明/执行集合完全相等，新 8 项期限回归在 iOS Simulator 上通过，8 项生产邮箱 JS 通过；57 份执行源码绑定提交。24 条单测 warning 归一化 checkout、行号和 AppIntents 时间/PID/TID 后与上一轮集合相同，无新增告警消息，不称零 warning。11 项 UI 全通过，65 个必需页面原 PNG/TXT 同用例/设备与时间绑定齐全；77 张 PNG 均 RGB/1320×2868，chunk CRC、完整解码及原 ZIP 比对通过。浅深色底栏 360×64pt、选中 174×52pt，按住/松手刷新、过期重登、Cookie 40%→60%及发送原门槛均通过。
+
+新增浏览器用例实际历时 98.462 秒；首次页面未点 provider 链接也未点 Cancel/取消，等待截图到超时截图相隔 42.587 秒，自动退出显示“授权已超时，请重试”；随后真实点击重试、第二个系统浏览器链接、输入并发送，原树保留 `UI reply: After OAuth timeout`。这验证 45 秒加速 fixture 的真实系统浏览器退出及显式重试路径；600 秒精确边界由单测时钟覆盖，未声称实际等待十分钟或真机执行。欢迎 Google/Apple、浅深色重登、期限首次/重试共 6 个真实链接场景都有原始启动附件。AX stage 仍在 debugDescription 截断，不宣称完整阶段文本已验证。
+
+三份原 artifact 皆核对 GitHub run/head、精确大小/SHA256 与全部 ZIP CRC：UI `17226067401` 为 80652328 字节，`b89555eb2f988786ee458f172de05a955ed78b1f59201c99710d6772643cfa89`；单测 `17224946787` 为 290839 字节，`6d56930173f9979e8a73c7068421b7a650560069961c9a2911f45d7add1fb88c`；IPA 外 ZIP `17226668296` 为 795862 字节，`d62ebb32e792e1aae7c9765f4430909d09420e3182e84f258bb8d2ba495997d7`。设备包 arm64、plist 15.0 / Mach-O minos 15.0.0，16 个模拟器夹具/诊断标记均不在设备主程序。
+
+新 IPA 原字节交付 `/home/hatch/workspace/your_files/Hark-Stack-preview-1a7c463-oauth-deadline-iOS15-unsigned.ipa`，**802710 字节**，SHA256 **`a18550f1860da733574e8d1ddadbb0a5173e2d55f073b00be87c89c37fd4594b`**，有摘要文件与说明；17 组原始截图/树及报告在 `your_files/Hark-Stack-1a7c463-oauth-deadline-evidence/`。四份上一轮已记录交付完整保留，ee8bd1d/2c5d89c 不改。完整证据在 `~/.cache/hark-ci-evidence/50292958576/`，包括 `cycle-acceptance.json`、`browser-deadline-timeline-verified.json`、`source-binding-current.json`、三项 artifact 核验及交付报告。
+
+新超时截图再次调用图片工具仍只得到空白占位，实际目视未完成。真实 Hark/代理/CAPTCHA、Keychain/文件保护和 iOS15.1.1 真机未验，本包未签名；不将 Simulator/文件/几何核验当上述验收。保护草稿与 quick 文件原摘要保持，不合 main。本结果仅本地补记，随下个实际功能提交发布，不为成功记录额外触发 CI。下一轮已有仓库外实际复现：匹配账号重登身份有效但 quota=nil 时，原 75% 额度在返回值及重开存储均被清空；将单独修复其保留策略，不混入本次已交付代码。goal 保持 active。

@@ -85,6 +85,7 @@ enum UIAutomation {
     static let recoversSessionStatus = ProcessInfo.processInfo.arguments.contains("--fixture-session-response-recovery")
     static let rotatesSessionStatus = ProcessInfo.processInfo.arguments.contains("--fixture-status-cookie-renewal")
     static let timesOutOAuthBrowser = ProcessInfo.processInfo.arguments.contains("--fixture-oauth-browser-timeout")
+    static let reauthenticatesWithoutQuota = ProcessInfo.processInfo.arguments.contains("--fixture-reauth-quota-unavailable")
     private static let today = UInt64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
         + UInt64((9 * 3600 + 41 * 60) * 1000)
     static let initialMessages: [ChatMessage] = {
@@ -116,7 +117,7 @@ enum UIAutomation {
             .appendingPathComponent("HarkUITests-" + UUID().uuidString, isDirectory: true)
         let store = AccountStore(directory: directory)
         if ProcessInfo.processInfo.arguments.contains("--fixture-accounts") {
-            for index in 0..<((recoversSessionStatus || rotatesSessionStatus) ? 1 : 20) {
+            for index in 0..<((recoversSessionStatus || rotatesSessionStatus || reauthenticatesWithoutQuota) ? 1 : 20) {
                 let id = String(format: "00000000-0000-4000-8000-%012d", index)
                 var messages = initialMessages
                 for i in messages.indices { messages[i].createdAtMs -= UInt64(index * 60_000) }
@@ -235,8 +236,10 @@ enum UIAutomation {
                 ? "ui-fixture-0" : "ui-fixture"
             value = ["user": ["id": subject, "email": "ui@example.invalid", "name": "UI 测试账号"]]
         case "/api/billing/summary":
-            let used = rotatesSessionStatus ? (requestCounts["/api/auth/get-session", default: 0] == 1 ? 40 : 60)
-                : (recoversSessionStatus ? 40 : 25)
+            let used: Int
+            if rotatesSessionStatus { used = requestCounts["/api/auth/get-session", default: 0] == 1 ? 40 : 60 }
+            else if reauthenticatesWithoutQuota { used = 60 }
+            else { used = recoversSessionStatus ? 40 : 25 }
             value = ["meters": ["dailyLimit": 100, "dailyUsed": used]]
         case "/api/conversations/main":
             value = ["conversationId": "ui-fixture"]
@@ -280,6 +283,15 @@ enum UIAutomation {
         }
         return fields
     }
+
+    static func responseStatus(for request: URLRequest) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        // Identity is valid during reauthentication. The first optional
+        // billing request fails; a later explicit refresh returns a new value.
+        if reauthenticatesWithoutQuota, request.url?.path == "/api/billing/summary",
+           requestCounts["/api/billing/summary", default: 0] == 1 { return 503 }
+        return 200
+    }
 }
 
 final class UIAutomationProtocol: URLProtocol {
@@ -298,7 +310,7 @@ final class UIAutomationProtocol: URLProtocol {
                 return
             }
             let data = try UIAutomation.response(for: request)
-            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
+            let response = HTTPURLResponse(url: request.url!, statusCode: UIAutomation.responseStatus(for: request), httpVersion: "HTTP/1.1",
                                            headerFields: UIAutomation.responseHeaders(for: request))!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)

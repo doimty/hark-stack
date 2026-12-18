@@ -118,7 +118,10 @@ enum AuthService {
                 account = try store.update(id: id) {
                     $0.expired = false
                     $0.email = email
-                    $0.quota = status.quotaDetail
+                    // Identity can be valid while optional billing is briefly
+                    // unavailable. Keep the last measured quota until a new
+                    // measurement arrives, as ordinary quota refresh does.
+                    if let quota = status.quotaDetail { $0.quota = quota }
                 }
             } else {
                 let alias = status.name

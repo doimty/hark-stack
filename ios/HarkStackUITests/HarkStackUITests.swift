@@ -207,6 +207,48 @@ final class HarkStackUITests: XCTestCase {
         capture("login-oauth-timeout-complete")
     }
 
+    func testReauthenticationKeepsQuotaWhenBillingFailsThenRefreshesAndSends() {
+        launch(accounts: true, fixtures: ["--fixture-expired", "--fixture-reauth-quota-unavailable"])
+        tap(app.buttons["tabs.settings"])
+        tap(app.tables["settings.list"].cells.containing(.staticText, identifier: "UI 会话 01").firstMatch)
+        XCTAssertTrue(app.navigationBars["账号信息"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["已使用 25%"].exists)
+        XCTAssertTrue(app.staticTexts["登录已过期，重新登录后可继续对话。"].exists)
+        capture("reauth-quota-expired")
+        tap(app.cells.containing(.staticText, identifier: "重新登录").firstMatch)
+        tap(app.buttons["login.google"])
+        let link = authenticationLink(provider: "google", context: "quota-preservation")
+        tap(link)
+        let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.app.navigationBars["账号信息"].exists
+                && !self.app.staticTexts["登录已过期，重新登录后可继续对话。"].exists
+                && !self.app.links["Continue Google"].exists
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [restored], timeout: 20), .completed)
+        XCTAssertTrue(app.navigationBars["账号信息"].exists, "Settings reauthentication must stay on account info")
+        XCTAssertTrue(app.staticTexts["已使用 25%"].exists, "Unavailable optional billing must keep the previous quota")
+        XCTAssertFalse(app.staticTexts["登录已过期，重新登录后可继续对话。"].exists)
+        XCTAssertFalse(app.alerts["登录失败"].exists)
+        capture("reauth-quota-preserved")
+        tap(app.cells.containing(.staticText, identifier: "刷新额度").firstMatch)
+        XCTAssertTrue(app.staticTexts["已使用 60%"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["已使用 25%"].exists)
+        capture("reauth-quota-refreshed")
+        tap(app.navigationBars["账号信息"].buttons.firstMatch)
+        tap(app.buttons["tabs.chats"])
+        let account = app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"]
+        XCTAssertFalse((account.value as? String ?? "").contains("登录已过期"))
+        tap(account)
+        let input = app.textViews["chat.input"]
+        tap(input)
+        input.typeText("Quota preserved")
+        tap(app.buttons["chat.send"])
+        let reply = app.textViews.matching(NSPredicate(format: "value == %@", "UI reply: Quota preserved")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.buttons["login.google"].exists)
+        capture("reauth-quota-sent")
+    }
+
     func testMalformedSessionResponseCanRefreshAndSendWithoutReauthentication() {
         launch(accounts: true, fixtures: ["--fixture-session-response-recovery"])
         tap(app.buttons["tabs.settings"])

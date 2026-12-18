@@ -40,6 +40,7 @@ required = [
     "login-email-session-retry", "login-email-session-cancelled",
     "login-oauth-timeout-pending", "login-oauth-timeout-expired",
     "login-oauth-timeout-retry", "login-oauth-timeout-complete",
+    "reauth-quota-expired", "reauth-quota-preserved", "reauth-quota-refreshed", "reauth-quota-sent",
     "session-response-unconfirmed", "session-response-recovered-quota",
     "session-response-recovered-account", "session-response-recovered-send",
     "status-cookie-renewed-first", "status-cookie-renewed-second", "status-cookie-renewed-send",
