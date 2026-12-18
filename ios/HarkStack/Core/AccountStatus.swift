@@ -31,11 +31,12 @@ enum JSONValue {
 enum AccountStatusService {
 
     static func fetchAccountStatus(cookieHeader: String,
-                                   sink: HarkAPI.CookieSink?) async -> ProtocolOutcome<HarkAccountStatus> {
+                                   sink: HarkAPI.CookieSink?,
+                                   api: HarkAPI? = nil) async -> ProtocolOutcome<HarkAccountStatus> {
         if cookieHeader.trimmingCharacters(in: .whitespaces).isEmpty {
             return .needsAuth("缺少 Hark 登录 Cookie")
         }
-        let api = HarkAPI(timeout: 15)
+        let api = api ?? HarkAPI(timeout: 15)
         let headers = HarkAPI.authHeaders(cookieHeader: cookieHeader)
         let sessResp: HarkAPI.Response
         do {
@@ -52,12 +53,20 @@ enum AccountStatusService {
             return .unavailable("Hark 暂不可用（HTTP \(sessResp.status)）")
         }
         let trimmed = sessResp.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed == "null" || trimmed.isEmpty {
+        if trimmed == "null" {
             return .needsAuth("Hark 未登录")
         }
-        guard let sessVal = sessResp.json,
-              let user = JSONValue.dict(sessVal["user"]) else {
-            return .needsAuth("Hark 会话无效")
+        // A successful HTTP status with an unreadable or unexpected body does
+        // not establish that the saved session expired. Keep ordinary retry
+        // available, while still refusing to use an unverified identity.
+        guard let sessVal = sessResp.json else {
+            return .unavailable("Hark 会话响应格式异常，暂时无法确认登录，请稍后重试")
+        }
+        if sessVal["user"] is NSNull {
+            return .needsAuth("Hark 未登录")
+        }
+        guard let user = JSONValue.dict(sessVal["user"]) else {
+            return .unavailable("Hark 会话响应格式异常，暂时无法确认登录，请稍后重试")
         }
         var email = JSONValue.string(user["email"])
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -95,6 +104,9 @@ enum AccountStatusService {
 
         let subject = JSONValue.trimmedString(user["id"])
             ?? JSONValue.trimmedString(JSONValue.dict(sessVal["session"])?["userId"])
+        guard subject != nil || email != nil else {
+            return .unavailable("Hark 会话缺少账号身份，暂时无法确认登录，请稍后重试")
+        }
         return .ok(HarkAccountStatus(subject: subject, email: email, name: name,
                                      quotaText: quotaText, quotaPercent: quotaPercent,
                                      quotaDetail: quotaDetail))

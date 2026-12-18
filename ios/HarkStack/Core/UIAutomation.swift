@@ -81,6 +81,7 @@ enum UIAutomation {
     """
     static let holdsGeneration = ProcessInfo.processInfo.arguments.contains("--fixture-generation")
     static let failsSync = ProcessInfo.processInfo.arguments.contains("--fixture-sync-failure")
+    static let recoversSessionStatus = ProcessInfo.processInfo.arguments.contains("--fixture-session-response-recovery")
     private static let today = UInt64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
         + UInt64((9 * 3600 + 41 * 60) * 1000)
     static let initialMessages: [ChatMessage] = {
@@ -112,7 +113,7 @@ enum UIAutomation {
             .appendingPathComponent("HarkUITests-" + UUID().uuidString, isDirectory: true)
         let store = AccountStore(directory: directory)
         if ProcessInfo.processInfo.arguments.contains("--fixture-accounts") {
-            for index in 0..<20 {
+            for index in 0..<(recoversSessionStatus ? 1 : 20) {
                 let id = String(format: "00000000-0000-4000-8000-%012d", index)
                 var messages = initialMessages
                 for i in messages.indices { messages[i].createdAtMs -= UInt64(index * 60_000) }
@@ -216,10 +217,14 @@ enum UIAutomation {
         case "/api/auth/desktop-sign-in/redeem":
             value = ["cookies": try JSONSerialization.jsonObject(with: Data(rawCookies.utf8))]
         case "/api/auth/get-session":
-            let subject = ProcessInfo.processInfo.arguments.contains("--fixture-expired") ? "ui-fixture-0" : "ui-fixture"
+            if recoversSessionStatus, requestCounts["/api/auth/get-session", default: 0] == 1 {
+                return Data("<html>Temporary session response</html>".utf8)
+            }
+            let subject = ProcessInfo.processInfo.arguments.contains("--fixture-expired") || recoversSessionStatus
+                ? "ui-fixture-0" : "ui-fixture"
             value = ["user": ["id": subject, "email": "ui@example.invalid", "name": "UI 测试账号"]]
         case "/api/billing/summary":
-            value = ["meters": ["dailyLimit": 100, "dailyUsed": 25]]
+            value = ["meters": ["dailyLimit": 100, "dailyUsed": recoversSessionStatus ? 40 : 25]]
         case "/api/conversations/main":
             value = ["conversationId": "ui-fixture"]
         case "/api/messages/send":

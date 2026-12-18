@@ -142,14 +142,21 @@ enum AuthService {
         return account
     }
 
-    static func refreshQuota(store: AccountStore, accountId: String) async throws -> Account {
+    struct QuotaDependencies {
+        var loadPacket: (String) throws -> String? = KeychainVault.load
+        var status: (String, HarkAPI.CookieSink?) async -> ProtocolOutcome<HarkAccountStatus> = {
+            await AccountStatusService.fetchAccountStatus(cookieHeader: $0, sink: $1)
+        }
+    }
+
+    static func refreshQuota(store: AccountStore, accountId: String,
+                             dependencies: QuotaDependencies = QuotaDependencies()) async throws -> Account {
         guard let original = store.account(id: accountId) else {
             throw HarkError("账号不存在或为只读记录")
         }
-        let session = try loadSession(store: store, account: original)
+        let session = try loadSession(store: store, account: original, loadPacket: dependencies.loadPacket)
         let sink = HarkAPI.CookieSink()
-        let outcome = await AccountStatusService.fetchAccountStatus(cookieHeader: session.header,
-                                                                    sink: sink)
+        let outcome = await dependencies.status(session.header, sink)
         persistCookies(store: store, accountId: accountId, session: session, sink: sink)
         switch outcome {
         case .ok(let s):

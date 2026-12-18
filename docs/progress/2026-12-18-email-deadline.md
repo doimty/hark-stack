@@ -16,3 +16,17 @@ WebLoginViewController.poll 在检查 600 秒总期限前，先因 checking 或 
 - 本地 Linux 不能编译 UIKit/WebKit，CI 尚未取得前不声称上述 iOS 测试通过。推送仅当前预览分支，核对直接父后 deploy key 非强制快进；本轮单测、UI 点击/截图原产物、设备 IPA 全部通过并核验后才结束本轮。图片工具占位时只做文件/AX 验证，如实保留目视和 iOS 15.1.1 真机未验收。
 
 原有未提交 docs/GOAL-PROGRESS.md 和两份 quick 文件逐字节保留，本轮另记此文件。仓库/App 名、README 声明、图标和 main 不变。
+
+## 本轮运行记录
+
+功能提交 `3b067af57b3d901c52d7d47742d5ee201c8a35a6` 在核对远端预览为直接父 b42ba21 后普通快进推送，main 未动。[CI50239141595](https://github.com/doimty/hark-stack/actions/runs/50239141595) attempt 1 的单测 job `154947255006` 已实际取得 runner 并 success。原始单测 artifact `17202120128` 已下载并核对 GitHub 字节/摘要及全部 ZIP CRC：256,119 字节、SHA256 `c388ad1aefbe418d72cb1f437a8c858068b7f8b34db8ef41be6d1f4f1eff7ddd`。日志全部 107 项 UIKit 测试 passed，声明集合完全执行，新增三项 WebLoginDeadlineTests 均实际 passed；8 项 Node 生产 JS 回归全 passed。仍有原有一条测试窗口 appearance warning，未隐藏。原始证据在 `~/.cache/hark-ci-evidence/50239141595/unit-verified.json`。
+
+06:42:17 UTC 观察到整轮 completed/success、attempt 1：UI job `154950253852`、设备 job `154956109268` 同样实际取得 runner 且全部步骤成功。没有排队取消、重跑或重复构建。UI artifact `17200974149` 为 67,234,016 字节、SHA256 `6cfa229223194a0250b47851c44d54f2ad789ae9789a81eb6360d7cb13c35d7e`；设备 artifact `17202406666` 为 787,161 字节、SHA256 `2c7e672a31dad7c0cebeccbde9492913ac2a58324230e484c9d1c262f046b335`。三份原 ZIP 均已下载，GitHub 字节/摘要及全部 ZIP CRC 一致。
+
+UI 原始日志的 8 项用例全部 passed，声明集合完全执行，包含 `testStalledEmailSessionTimesOutAndAllowsExplicitRetry`；54 个必需页面各有独立截图、配套 hierarchy 及同测试/设备/时序绑定。共 63 张 PNG 全部通过签名、逐块 CRC、RGB/1320×2868 完整解码。新四页树分别包含挂起探针标记、可读超时与“重试”、重新打开的邮箱表单、取消后的登录入口；超时/取消页不残留 WebView，重试/取消页无失败 alert。原表单防重观测仍为首轮 1 次请求、显式重试后总计 2 次；两份松手刷新观测的 whileHeld 均为 0。UI 日志无所扫描的约束/appearance 诊断，不扩大为全部路径均无问题。
+
+设备包 Mach-O 实际为 arm64/iOS，Info.plist 及最低二进制版本均为 15.0；8 个 Simulator 标记（含新期限 flag/DOM 标记）均未进入设备二进制，原生产防重入口存在。52 份源码/runner 文件已逐字节绑定本提交。独立整轮报告 `~/.cache/hark-ci-evidence/50239141595/cycle-acceptance.json` 结合 run 终态及三项文件证据，不以 UI verifier 单独代表整轮。
+
+新未签名 IPA 另存 `your_files/Hark-Stack-preview-3b067af-email-deadline-iOS15-unsigned.ipa`，**793,976 字节**，SHA256 **`d95880637b7b0bfb9d933f7c3d54b0ac72ed4bc8bb30a6731e5a0fabc86f98ff`**。四张新页面原 PNG、配套树和交付清单在 `your_files/Hark-Stack-3b067af-email-deadline-evidence/`，旧交付包均保持原样。原始结果另有 `unit-verified.json`、`ui-verified.json`、`screenshot-index.json`、`ipa-verified.json`、`device-fixture-isolation.json`、`source-binding-current.json` 和 `your-files-delivery.json`。
+
+四页均尝试图片工具，但当前仍只返回空白占位，**未完成实际目视验收**。本轮证明 Simulator 上的受控挂起/重试路径及本机构建文件；真实 Hark/CAPTCHA/网络、设备存储、iOS 15.1.1 真机仍未验证，不归因于原 StoreError 1。原 GOAL-PROGRESS 与 quick 文件摘要不变，不合 main。本轮功能/CI/文件交付完成，整体 goal 保持 active；结果只本地补记，不为成功 CI 追加 docs-only 构建，后续继续按功能优先逐项推进。

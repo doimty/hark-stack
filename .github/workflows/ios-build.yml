@@ -76,7 +76,7 @@ jobs:
       - name: Generate project
         working-directory: ios
         run: xcodegen generate
-      - name: Tap login, release-to-refresh, glass tabs, chat and attachments (54 screens)
+      - name: Tap login, release-to-refresh, glass tabs, chat and attachments (58 screens)
         run: bash scripts/run-ios-ui-tests.sh
       - name: Upload UI screenshots and test results (also on failure)
         if: always()

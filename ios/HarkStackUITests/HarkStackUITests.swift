@@ -147,6 +147,45 @@ final class HarkStackUITests: XCTestCase {
         capture("login-email-session-cancelled")
     }
 
+    func testMalformedSessionResponseCanRefreshAndSendWithoutReauthentication() {
+        launch(accounts: true, fixtures: ["--fixture-session-response-recovery"])
+        tap(app.buttons["tabs.settings"])
+        tap(app.tables["settings.list"].cells.containing(.staticText, identifier: "UI 会话 01").firstMatch)
+        XCTAssertTrue(app.navigationBars["账号信息"].waitForExistence(timeout: 10))
+        let quota = app.staticTexts["已使用 25%"].firstMatch
+        XCTAssertTrue(quota.exists)
+        let refresh = app.cells.containing(.staticText, identifier: "刷新额度").firstMatch
+        tap(refresh)
+        let reason = app.staticTexts["notice.message"]
+        XCTAssertTrue(reason.waitForExistence(timeout: 10))
+        XCTAssertTrue(reason.label.contains("暂时无法确认登录"), reason.label)
+        XCTAssertTrue(quota.exists, "Unverified response must retain the last quota")
+        XCTAssertFalse(app.staticTexts["登录已过期，重新登录后可继续对话。"].exists)
+        capture("session-response-unconfirmed")
+        tap(app.buttons["notice.close"])
+
+        // The same visible account action must remain usable without login.
+        tap(refresh)
+        XCTAssertTrue(app.staticTexts["已使用 40%"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["登录已过期，重新登录后可继续对话。"].exists)
+        XCTAssertFalse(app.alerts["登录失败"].exists)
+        capture("session-response-recovered-quota")
+        tap(app.navigationBars["账号信息"].buttons.firstMatch)
+        tap(app.buttons["tabs.chats"])
+        let account = app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"]
+        XCTAssertFalse((account.value as? String ?? "").contains("登录已过期"))
+        capture("session-response-recovered-account")
+        tap(account)
+        let input = app.textViews["chat.input"]
+        tap(input)
+        input.typeText("Session recovery")
+        tap(app.buttons["chat.send"])
+        let reply = app.textViews.matching(NSPredicate(format: "value == %@", "UI reply: Session recovery")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.buttons["login.google"].exists)
+        capture("session-response-recovered-send")
+    }
+
     private func refreshObservation(_ scroll: XCUIElement) -> [String: Any] {
         guard let text = scroll.value as? String, let data = text.data(using: .utf8),
               let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
