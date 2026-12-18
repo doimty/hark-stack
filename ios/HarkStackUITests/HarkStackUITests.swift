@@ -179,6 +179,34 @@ final class HarkStackUITests: XCTestCase {
         capture("login-email-session-cancelled")
     }
 
+    func testStalledOAuthBrowserExpiresAndExplicitRetryCompletesLogin() {
+        launch(fixtures: ["--fixture-oauth-browser-timeout"])
+        tap(app.buttons["login.google"])
+        let firstLink = authenticationLink(provider: "google", context: "timeout-first")
+        XCTAssertTrue(firstLink.isHittable)
+        capture("login-oauth-timeout-pending")
+        // Use the real ASWebAuthenticationSession and leave the provider link
+        // untouched. Only Debug Simulator shortens the production 600s wait.
+        let failure = app.alerts["登录失败"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 55), app.debugDescription)
+        XCTAssertTrue(failure.staticTexts["授权已超时，请重试"].exists)
+        XCTAssertFalse(app.links["Continue Google"].exists)
+        capture("login-oauth-timeout-expired")
+        tap(failure.buttons["重试"])
+        let retryLink = authenticationLink(provider: "google", context: "timeout-retry")
+        XCTAssertFalse(app.alerts["登录失败"].exists)
+        capture("login-oauth-timeout-retry")
+        tap(retryLink)
+        XCTAssertTrue(app.buttons["chat.header"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.alerts["登录失败"].exists)
+        tap(app.textViews["chat.input"])
+        app.textViews["chat.input"].typeText("After OAuth timeout")
+        tap(app.buttons["chat.send"])
+        let reply = app.textViews.matching(NSPredicate(format: "value == %@", "UI reply: After OAuth timeout")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 20), app.debugDescription)
+        capture("login-oauth-timeout-complete")
+    }
+
     func testMalformedSessionResponseCanRefreshAndSendWithoutReauthentication() {
         launch(accounts: true, fixtures: ["--fixture-session-response-recovery"])
         tap(app.buttons["tabs.settings"])

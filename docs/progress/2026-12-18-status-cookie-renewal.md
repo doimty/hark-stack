@@ -19,3 +19,5 @@ Swift5语法解析、原8项生产邮箱表单JS通过。新增7项与上一轮6
 提交前声明总计120项UIKit单测、8项JS、10项UI、61页必需截图；必须新CI通过并独立核对原始artifact才验收。核对远端直接父后deploy-key SSH普通快进推当前预览，等待CI，不强推、不合main。原GOAL-PROGRESS与quick文件原字节保留，进度单列本文件；上一轮结果在session-response-recovery记录，不为成功结果纯docs再触发构建。名称、README声明、图标保持。
 
 尚未完成新CI、截图逐文件核验及新IPA交付；图像工具若仍为空白占位如实记录目视未验收，真实Hark/网络/CAPTCHA/Keychain及iOS15.1.1真机另待装机验证。goal保持active。
+
+本轮后续：原 8e948ae 的 CI50265005605 因欢迎页 Google 浏览器链接未出现实际失败，单测及新增连续刷新/发送 UI 均通过，仍未把部分通过当整轮。授权等待与 Simulator 诊断提交 2861a13、一次容量取消记录重试后，执行源码相同的最新预览 5af0d06 / CI50282291147 已三项 success，120 XCTest/8 JS/10 UI、61 必需页面/72 PNG、三份产物及设备 IPA 独立验真完成。新包已另交付 `your_files/Hark-Stack-preview-5af0d06-oauth-browser-iOS15-unsigned.ipa`（796234 字节，SHA256 `7e11b2a3e53fc824306635a0c62de81c88b3c99dae1987afc2984d2a690b8f73`）。包含本文件所述即时 Cookie 续期修复，连续刷新 40%→60% 和随后发送回复均由该轮原始证据确认。详见 [OAuth 等待与交付记录](2026-12-18-oauth-browser-wait.md)。图像工具依旧空白，实际目视、真实 Hark 和 iOS15.1.1 真机未验；不合 main、不重跑成功 CI，本段仅本地结果记录。

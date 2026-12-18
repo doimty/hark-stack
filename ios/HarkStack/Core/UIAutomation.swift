@@ -84,6 +84,7 @@ enum UIAutomation {
     static let failsSync = ProcessInfo.processInfo.arguments.contains("--fixture-sync-failure")
     static let recoversSessionStatus = ProcessInfo.processInfo.arguments.contains("--fixture-session-response-recovery")
     static let rotatesSessionStatus = ProcessInfo.processInfo.arguments.contains("--fixture-status-cookie-renewal")
+    static let timesOutOAuthBrowser = ProcessInfo.processInfo.arguments.contains("--fixture-oauth-browser-timeout")
     private static let today = UInt64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
         + UInt64((9 * 3600 + 41 * 60) * 1000)
     static let initialMessages: [ChatMessage] = {

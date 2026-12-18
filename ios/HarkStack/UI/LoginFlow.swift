@@ -5,14 +5,48 @@ import UIKit
 /// Every entry holds the global login lease and the reauthenticated account's
 /// task slot through browser completion, identity checks and vault persistence.
 enum LoginFlow {
-    private static var authSession: ASWebAuthenticationSession?
-    private static var anchor: AuthAnchor?
+    private static var browserAttempt: OAuthBrowserAttempt?
 
     private final class AuthAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
         weak var window: UIWindow?
         func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
             window ?? UIWindow()
         }
+    }
+
+    /// Retain the presentation anchor for exactly this browser's lifetime.
+    /// A late callback from it cannot clear a newer browser or its anchor.
+    private final class SystemOAuthBrowser: OAuthBrowser {
+        private let session: ASWebAuthenticationSession
+        private let anchor: AuthAnchor
+        private let observe: (String) -> Void
+
+        init(url: URL, window: UIWindow?, observe: @escaping (String) -> Void,
+             completion: @escaping (URL?, Error?) -> Void) {
+            let anchor = AuthAnchor()
+            anchor.window = window
+            self.anchor = anchor
+            self.observe = observe
+            session = ASWebAuthenticationSession(url: url, callbackURLScheme: "hark-desktop") { url, error in
+                if let nsError = error as NSError?,
+                   nsError.domain == ASWebAuthenticationSessionErrorDomain,
+                   nsError.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
+                    completion(nil, HarkError("已取消系统浏览器登录"))
+                } else if let error {
+                    completion(nil, HarkError("系统浏览器登录失败：\(error.localizedDescription)"))
+                } else { completion(url, nil) }
+            }
+            observe(window == nil ? "browser-window-missing" : "browser-window-ready")
+            session.presentationContextProvider = anchor
+            session.prefersEphemeralWebBrowserSession = true
+        }
+
+        func start() -> Bool {
+            let accepted = session.start()
+            observe(accepted ? "browser-start-accepted" : "browser-start-rejected")
+            return accepted
+        }
+        func cancel() { session.cancel() }
     }
 
     /// Google/Apple: ASWebAuthenticationSession + Hark desktop PKCE flow
@@ -92,45 +126,28 @@ enum LoginFlow {
             do {
                 let start = try await AuthService.startDesktopOAuth(provider: provider)
                 observe("start-ready")
-                let startedAt = Date()
                 let callbackUrl: URL = try await withCheckedThrowingContinuation { cont in
                     DispatchQueue.main.async {
-                        let session = ASWebAuthenticationSession(
-                            url: start.browserUrl, callbackURLScheme: "hark-desktop"
-                        ) { url, error in
-                            observe("browser-completed")
-                            authSession = nil
-                            anchor = nil
-                            if let url {
-                                cont.resume(returning: url)
-                            } else if let nsErr = error as NSError?,
-                                      nsErr.domain == ASWebAuthenticationSessionErrorDomain,
-                                      nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
-                                cont.resume(throwing: HarkError("已取消系统浏览器登录"))
-                            } else {
-                                cont.resume(throwing: HarkError(
-                                    "系统浏览器登录失败: \(error?.localizedDescription ?? "未知错误")"))
-                            }
+                        var timeout: TimeInterval = 600
+                        #if DEBUG && targetEnvironment(simulator)
+                        if UIAutomation.enabled && UIAutomation.timesOutOAuthBrowser {
+                            timeout = 45
                         }
-                        let a = AuthAnchor()
-                        a.window = presenter.view.window
-                        observe(a.window == nil ? "browser-window-missing" : "browser-window-ready")
-                        anchor = a
-                        session.presentationContextProvider = a
-                        session.prefersEphemeralWebBrowserSession = true
-                        authSession = session
-                        if !session.start() {
-                            observe("browser-start-rejected")
-                            authSession = nil
-                            anchor = nil
-                            cont.resume(throwing: HarkError("无法拉起 iOS 系统登录窗"))
-                        } else {
-                            observe("browser-start-accepted")
+                        #endif
+                        let attempt = OAuthBrowserAttempt(timeout: timeout) { callback in
+                            SystemOAuthBrowser(url: start.browserUrl, window: presenter.view.window,
+                                               observe: observe, completion: callback)
+                        }
+                        browserAttempt = attempt
+                        attempt.start { [weak attempt] result in
+                            // The attempt completes once and owns its timer.
+                            // Keep the global login lease until redemption and
+                            // persistence also finish, as on the email path.
+                            if let attempt, browserAttempt === attempt { browserAttempt = nil }
+                            observe("browser-completed")
+                            cont.resume(with: result)
                         }
                     }
-                }
-                if Date().timeIntervalSince(startedAt) > 600 {
-                    throw HarkError("授权已超时，请重试")
                 }
                 guard let parsed = CookieJar.parseCallback(callbackUrl.absoluteString,
                                                            expectedNonce: start.pkce.nonce) else {
