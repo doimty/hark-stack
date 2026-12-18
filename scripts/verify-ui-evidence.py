@@ -40,6 +40,7 @@ required = [
     "login-email-session-retry", "login-email-session-cancelled",
     "session-response-unconfirmed", "session-response-recovered-quota",
     "session-response-recovered-account", "session-response-recovered-send",
+    "status-cookie-renewed-first", "status-cookie-renewed-second", "status-cookie-renewed-send",
 ]
 required += [f"{screen}-{style}" for style in ["light", "dark"] for screen in [
     "accounts", "accounts-scrolled", "chat-bubbles", "chat-input-keyboard-send",

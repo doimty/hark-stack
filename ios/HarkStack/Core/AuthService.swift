@@ -62,8 +62,9 @@ enum AuthService {
     /// Shared tail of every login channel: verify identity, bind subject,
     /// store vault packet, insert/update account. `raw` is cookie-array JSON.
     struct LoginDependencies {
+        /// Cookie-array JSON, preserving domain/path/expiry for request renewal.
         var status: (String, HarkAPI.CookieSink?) async -> ProtocolOutcome<HarkAccountStatus> = {
-            await AccountStatusService.fetchAccountStatus(cookieHeader: $0, sink: $1)
+            await AccountStatusService.fetchAccountStatus(rawCookies: $0, sink: $1)
         }
         var loadPacket: (String) throws -> String? = KeychainVault.load
         var storePacket: (String, String) throws -> Void = KeychainVault.store
@@ -78,12 +79,12 @@ enum AuthService {
         if existingId != nil && previous == nil {
             throw HarkError("账号不存在或为只读记录")
         }
-        guard let header = CookieJar.authorizedHeader(raw: inputRaw) else {
+        guard CookieJar.authorizedHeader(raw: inputRaw) != nil else {
             throw HarkError("授权信息无效")
         }
         let sink = HarkAPI.CookieSink()
         let status: HarkAccountStatus
-        switch await dependencies.status(header, sink) {
+        switch await dependencies.status(inputRaw, sink) {
         case .ok(let s):
             status = s
         case .needsAuth(let m), .unavailable(let m), .failed(let m), .staleApproval(let m):
@@ -144,8 +145,9 @@ enum AuthService {
 
     struct QuotaDependencies {
         var loadPacket: (String) throws -> String? = KeychainVault.load
+        /// Cookie-array JSON, as in the verified login path.
         var status: (String, HarkAPI.CookieSink?) async -> ProtocolOutcome<HarkAccountStatus> = {
-            await AccountStatusService.fetchAccountStatus(cookieHeader: $0, sink: $1)
+            await AccountStatusService.fetchAccountStatus(rawCookies: $0, sink: $1)
         }
     }
 
@@ -156,7 +158,7 @@ enum AuthService {
         }
         let session = try loadSession(store: store, account: original, loadPacket: dependencies.loadPacket)
         let sink = HarkAPI.CookieSink()
-        let outcome = await dependencies.status(session.header, sink)
+        let outcome = await dependencies.status(session.rawCookies, sink)
         persistCookies(store: store, accountId: accountId, session: session, sink: sink)
         switch outcome {
         case .ok(let s):

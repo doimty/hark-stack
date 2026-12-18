@@ -30,14 +30,27 @@ enum JSONValue {
 
 enum AccountStatusService {
 
-    static func fetchAccountStatus(cookieHeader: String,
+    static func fetchAccountStatus(rawCookies: String,
                                    sink: HarkAPI.CookieSink?,
                                    api: HarkAPI? = nil) async -> ProtocolOutcome<HarkAccountStatus> {
-        if cookieHeader.trimmingCharacters(in: .whitespaces).isEmpty {
+        guard let cookieHeader = CookieJar.authorizedHeader(raw: rawCookies) else {
             return .needsAuth("缺少 Hark 登录 Cookie")
         }
         let api = api ?? HarkAPI(timeout: 15)
-        let headers = HarkAPI.authHeaders(cookieHeader: cookieHeader)
+        var headers = HarkAPI.authHeaders(cookieHeader: cookieHeader)
+        var currentCookies = rawCookies
+        // Each GET can rotate credentials immediately. Accumulate changes in
+        // this operation only; the caller's sink still retains every response
+        // for the existing verified-login/refresh persistence path.
+        func headersAfter(_ response: HarkAPI.Response) -> [String: String]? {
+            if let field = response.headers.value(forHTTPHeaderField: "Set-Cookie"),
+               let merged = CookieJar.mergeCookies(existingRaw: currentCookies,
+                   setCookieLines: HarkAPI.CookieSink.splitSetCookieHeader(field)) {
+                currentCookies = merged
+            }
+            guard let header = CookieJar.authorizedHeader(raw: currentCookies) else { return nil }
+            return HarkAPI.authHeaders(cookieHeader: header)
+        }
         let sessResp: HarkAPI.Response
         do {
             sessResp = try await api.request(method: "GET",
@@ -68,6 +81,10 @@ enum AccountStatusService {
         guard let user = JSONValue.dict(sessVal["user"]) else {
             return .unavailable("Hark 会话响应格式异常，暂时无法确认登录，请稍后重试")
         }
+        guard let renewedHeaders = headersAfter(sessResp) else {
+            return .needsAuth("Hark 未登录")
+        }
+        headers = renewedHeaders
         var email = JSONValue.string(user["email"])
             .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
             .flatMap { $0.contains("@") ? $0 : nil }
@@ -82,6 +99,10 @@ enum AccountStatusService {
             if billResp.status == 401 || billResp.status == 403 {
                 return .needsAuth("Hark 登录已过期")
             }
+            guard let renewedHeaders = headersAfter(billResp) else {
+                return .needsAuth("Hark 未登录")
+            }
+            headers = renewedHeaders
             if billResp.isSuccess, let billVal = billResp.json,
                let parsed = parseBillingSummary(billVal) {
                 quotaText = parsed.0

@@ -10,6 +10,7 @@ enum UIAutomation {
     private static var packets: [String: String] = [:]
     private static var sent: [[String: Any]] = []
     private static var requestCounts: [String: Int] = [:]
+    private static var statusToken = "ui-test-only"
     private static var requestsWhileDragging = 0
     private static var dragging = false
     private static var observedPath = ""
@@ -82,6 +83,7 @@ enum UIAutomation {
     static let holdsGeneration = ProcessInfo.processInfo.arguments.contains("--fixture-generation")
     static let failsSync = ProcessInfo.processInfo.arguments.contains("--fixture-sync-failure")
     static let recoversSessionStatus = ProcessInfo.processInfo.arguments.contains("--fixture-session-response-recovery")
+    static let rotatesSessionStatus = ProcessInfo.processInfo.arguments.contains("--fixture-status-cookie-renewal")
     private static let today = UInt64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
         + UInt64((9 * 3600 + 41 * 60) * 1000)
     static let initialMessages: [ChatMessage] = {
@@ -113,7 +115,7 @@ enum UIAutomation {
             .appendingPathComponent("HarkUITests-" + UUID().uuidString, isDirectory: true)
         let store = AccountStore(directory: directory)
         if ProcessInfo.processInfo.arguments.contains("--fixture-accounts") {
-            for index in 0..<(recoversSessionStatus ? 1 : 20) {
+            for index in 0..<((recoversSessionStatus || rotatesSessionStatus) ? 1 : 20) {
                 let id = String(format: "00000000-0000-4000-8000-%012d", index)
                 var messages = initialMessages
                 for i in messages.indices { messages[i].createdAtMs -= UInt64(index * 60_000) }
@@ -210,6 +212,11 @@ enum UIAutomation {
 
     static func response(for request: URLRequest) throws -> Data {
         lock.lock(); defer { lock.unlock() }
+        if rotatesSessionStatus {
+            guard request.value(forHTTPHeaderField: "Cookie") == "session_token=\(statusToken)" else {
+                throw HarkError("UI fixture received a stale status Cookie")
+            }
+        }
         let value: Any
         switch request.url?.path {
         case "/api/auth/sign-in/social":
@@ -220,11 +227,16 @@ enum UIAutomation {
             if recoversSessionStatus, requestCounts["/api/auth/get-session", default: 0] == 1 {
                 return Data("<html>Temporary session response</html>".utf8)
             }
-            let subject = ProcessInfo.processInfo.arguments.contains("--fixture-expired") || recoversSessionStatus
+            if rotatesSessionStatus {
+                statusToken = "ui-renewed-\(requestCounts["/api/auth/get-session", default: 0])"
+            }
+            let subject = ProcessInfo.processInfo.arguments.contains("--fixture-expired") || recoversSessionStatus || rotatesSessionStatus
                 ? "ui-fixture-0" : "ui-fixture"
             value = ["user": ["id": subject, "email": "ui@example.invalid", "name": "UI 测试账号"]]
         case "/api/billing/summary":
-            value = ["meters": ["dailyLimit": 100, "dailyUsed": recoversSessionStatus ? 40 : 25]]
+            let used = rotatesSessionStatus ? (requestCounts["/api/auth/get-session", default: 0] == 1 ? 40 : 60)
+                : (recoversSessionStatus ? 40 : 25)
+            value = ["meters": ["dailyLimit": 100, "dailyUsed": used]]
         case "/api/conversations/main":
             value = ["conversationId": "ui-fixture"]
         case "/api/messages/send":
@@ -258,6 +270,15 @@ enum UIAutomation {
         }
         return try JSONSerialization.data(withJSONObject: value)
     }
+
+    static func responseHeaders(for request: URLRequest) -> [String: String] {
+        var fields = ["Content-Type": "application/json"]
+        if rotatesSessionStatus, request.url?.path == "/api/auth/get-session" {
+            lock.lock(); defer { lock.unlock() }
+            fields["Set-Cookie"] = "session_token=\(statusToken); Path=/; Secure; HttpOnly"
+        }
+        return fields
+    }
 }
 
 final class UIAutomationProtocol: URLProtocol {
@@ -277,7 +298,7 @@ final class UIAutomationProtocol: URLProtocol {
             }
             let data = try UIAutomation.response(for: request)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
-                                           headerFields: ["Content-Type": "application/json"])!
+                                           headerFields: UIAutomation.responseHeaders(for: request))!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)

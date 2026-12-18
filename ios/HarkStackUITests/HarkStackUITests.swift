@@ -186,6 +186,39 @@ final class HarkStackUITests: XCTestCase {
         capture("session-response-recovered-send")
     }
 
+    func testStatusCookieRenewalSupportsConsecutiveRefreshesAndSending() {
+        launch(accounts: true, fixtures: ["--fixture-status-cookie-renewal"])
+        tap(app.buttons["tabs.settings"])
+        tap(app.tables["settings.list"].cells.containing(.staticText, identifier: "UI 会话 01").firstMatch)
+        XCTAssertTrue(app.navigationBars["账号信息"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["已使用 25%"].exists)
+        let refresh = app.cells.containing(.staticText, identifier: "刷新额度").firstMatch
+        tap(refresh)
+        // The fixture immediately rejects the old Cookie at billing. A second
+        // refresh additionally requires the first response to be persisted.
+        XCTAssertTrue(app.staticTexts["已使用 40%"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["notice.message"].exists)
+        capture("status-cookie-renewed-first")
+        tap(refresh)
+        XCTAssertTrue(app.staticTexts["已使用 60%"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["notice.message"].exists)
+        XCTAssertFalse(app.staticTexts["登录已过期，重新登录后可继续对话。"].exists)
+        capture("status-cookie-renewed-second")
+        tap(app.navigationBars["账号信息"].buttons.firstMatch)
+        tap(app.buttons["tabs.chats"])
+        let account = app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"]
+        XCTAssertFalse((account.value as? String ?? "").contains("登录已过期"))
+        tap(account)
+        let input = app.textViews["chat.input"]
+        tap(input)
+        input.typeText("Cookie renewal")
+        tap(app.buttons["chat.send"])
+        let reply = app.textViews.matching(NSPredicate(format: "value == %@", "UI reply: Cookie renewal")).firstMatch
+        XCTAssertTrue(reply.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.buttons["login.google"].exists)
+        capture("status-cookie-renewed-send")
+    }
+
     private func refreshObservation(_ scroll: XCUIElement) -> [String: Any] {
         guard let text = scroll.value as? String, let data = text.data(using: .utf8),
               let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }

@@ -72,7 +72,7 @@ final class SessionStatusRecoveryTests: XCTestCase {
     private func quotaDependencies(_ fixture: Fixture, api: HarkAPI) -> AuthService.QuotaDependencies {
         var result = AuthService.QuotaDependencies()
         result.loadPacket = { fixture.vault.load($0) }
-        result.status = { await AccountStatusService.fetchAccountStatus(cookieHeader: $0, sink: $1, api: api) }
+        result.status = { await AccountStatusService.fetchAccountStatus(rawCookies: $0, sink: $1, api: api) }
         return result
     }
 
@@ -221,7 +221,7 @@ final class SessionStatusRecoveryTests: XCTestCase {
         dependencies.storePacket = { fixture.vault.saves += 1; fixture.vault.packets[$0] = $1 }
         dependencies.removePacket = { fixture.vault.packets[$0] = nil }
         dependencies.writeCookies = { _ in fixture.vault.cookieWrites += 1 }
-        dependencies.status = { await AccountStatusService.fetchAccountStatus(cookieHeader: $0, sink: $1, api: api) }
+        dependencies.status = { await AccountStatusService.fetchAccountStatus(rawCookies: $0, sink: $1, api: api) }
         for body in ["{", "{}", session.replacingOccurrences(of: "status-owner", with: "another-owner")] {
             let responses = body.contains("another-owner") ? [SessionStatusProtocol.Step(path: "/api/auth/get-session", text: body),
                 .init(path: "/api/billing/summary", text: billing)] : [.init(path: "/api/auth/get-session", text: body)]
