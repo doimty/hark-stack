@@ -13,3 +13,9 @@ CI [50265005605](https://github.com/doimty/hark-stack/actions/runs/50265005605) 
 本机为 Linux，Swift 语法解析不等于 UIKit 编译或 iOS 运行。提交前检查与新 CI/产物结果随后记录于此；新 run 必须包含 120 单测、8 JS、10 UI、61 页必需截图和设备 IPA 全部成功。目视与真实 Hark/Keychain/iOS 15.1.1 真机另行验收；旧 IPA 原样保留。正常成功记录只本地补记，不为其单独触发 CI。
 
 提交前已实际通过 Swift 5 模式的 DEBUG arm64 iOS 17 Simulator 两文件语法解析、arm64 iOS 15 设备 LoginFlow 语法解析、8/8 生产表单 JS 回归及 `git diff --check`。原失败 UI 和单测 ZIP 均与 GitHub 字节数/摘要一致，全部 CRC 通过，原始日志用例集合分别为 9 passed/1 failed 和 120 passed；没有把这次检查当作新 UI 运行。GOAL-PROGRESS 仍为恢复时 SHA256 `77ad50b9b5d1c1dccdf6c69fa674d8e8e684a474dd07f2a42efcb9d1b28b136c`，两份 quick 摘要保持原值。
+
+## 首次 CI：UI 未取得 runner
+
+`2861a137cfe56c6855cee756dfadad354b6a5c70` 推送前通过 deploy key SSH 核对远端预览恰为直接父 `8e948ae`，普通快进成功。CI [50277738089](https://github.com/doimty/hark-stack/actions/runs/50277738089) attempt 1 于 11:03 UTC 复核为 completed/failure：单测 job `155075848832` success，120 XCTest 与声明集合完全相等、8 JS 全 passed，55 份执行源码绑定当前提交；单测 artifact `17219375305` 为 277583 字节，SHA256 `b6a4dcf3769ddced5af4192eefc9077d8f4b88ec59f14eacde9e7368c8ed893e`，GitHub 字节/摘要和全部 ZIP CRC 已核验。24 条编译 warning 与前轮归一化集合完全相同，无新增；未宣称零 warning。
+
+UI job `155081479563` 排队约 15 分钟后 cancelled，`runner_id=0`、无 steps。GitHub 注释为 hosted runner 多次未接单、internal server error（correlation `bfd12843-3766-4648-aff4-467957980ee0`）及 macOS arm64 容量不足；设备 job `155089582654` skipped。没有新 UI 执行、截图或 IPA，不能验收本轮；不是新增测试失败。终态及产物证据在 `~/.cache/hark-ci-evidence/50277738089/`，`terminal-triage.json`、`unit-verified.json`、`source-binding-current.json`。按既有容量取消授权仅追加本段记录重新触发完整 CI，不改生产/测试/workflow，不重跑任何成功整轮，不合 main；原 GOAL-PROGRESS 草稿与 quick 文件继续逐字节保留。
