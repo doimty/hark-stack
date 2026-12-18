@@ -50,6 +50,38 @@ final class HarkStackUITests: XCTestCase {
         element.tap()
     }
 
+    private func authenticationLink(provider: String, context: String,
+                                    file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let title = provider == "apple" ? "Continue Apple" : "Continue Google"
+        let link = app.links[title]
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        // The permission prompt and remote browser arrive asynchronously.
+        // Observe both for the same bounded wait instead of checking consent
+        // only once before beginning a separate page-load timeout.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            if link.exists && link.isHittable { return true }
+            for owner in [springboard, self.app!] {
+                let allow = owner.alerts.buttons.matching(
+                    NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
+                if allow.exists && allow.isHittable {
+                    allow.tap()
+                    break
+                }
+            }
+            return false
+        }, object: nil)
+        let result = XCTWaiter.wait(for: [ready], timeout: 30)
+        if result != .completed {
+            capture("login-browser-missing-\(context)")
+        }
+        let diagnostic = XCTAttachment(string: "App:\n\(app.debugDescription)\nSystem:\n\(springboard.debugDescription)")
+        diagnostic.name = "login-browser-startup-\(context)"
+        diagnostic.lifetime = .keepAlways
+        add(diagnostic)
+        XCTAssertEqual(result, .completed, "System authorization page did not become usable", file: file, line: line)
+        return link
+    }
+
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
@@ -301,22 +333,7 @@ final class HarkStackUITests: XCTestCase {
             XCTAssertFalse(app.buttons["tabs.chats"].isHittable, "Chat push must hide the overlay")
             tap(app.buttons["chat.send"])
             tap(app.buttons["login.google"])
-            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            if springboard.alerts.firstMatch.waitForExistence(timeout: 3) {
-                let allow = springboard.alerts.firstMatch.buttons.matching(
-                    NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
-                if allow.exists { allow.tap() }
-            }
-            let link = app.links["Continue Google"]
-            let browserLoaded = link.waitForExistence(timeout: 15)
-            if !browserLoaded {
-                capture("login-expired-browser-missing-\(style)")
-                let system = XCTAttachment(string: springboard.debugDescription)
-                system.name = "login-expired-browser-missing-\(style)-system"
-                system.lifetime = .keepAlways
-                add(system)
-            }
-            XCTAssertTrue(browserLoaded, app.debugDescription)
+            let link = authenticationLink(provider: "google", context: "expired-\(style)")
             tap(link)
             let restored = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 let send = self.app.buttons["chat.send"]
@@ -340,17 +357,7 @@ final class HarkStackUITests: XCTestCase {
             }
             capture("login-welcome-\(provider)")
             tap(app.buttons["login.\(provider)"])
-            // ASWebAuthenticationSession can ask permission before displaying
-            // its real system browser. The page itself is served on loopback.
-            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-            if springboard.alerts.firstMatch.waitForExistence(timeout: 3) {
-                let alert = springboard.alerts.firstMatch
-                let allow = alert.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "继续"])).firstMatch
-                if allow.exists { allow.tap() }
-            }
-            let title = provider == "google" ? "Continue Google" : "Continue Apple"
-            let link = app.links[title]
-            XCTAssertTrue(link.waitForExistence(timeout: 15), app.debugDescription)
+            let link = authenticationLink(provider: provider, context: "welcome-\(provider)")
             capture("login-\(provider)-browser")
             tap(link)
             XCTAssertTrue(app.buttons["chat.header"].waitForExistence(timeout: 20))

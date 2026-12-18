@@ -73,15 +73,32 @@ enum LoginFlow {
     private static func performNativeOAuth(from presenter: UIViewController, provider: String,
                                           existingId: String?,
                                           completion: @escaping (Result<Account, HarkError>) -> Void) {
+        // Expose stage names only to the Simulator harness. A browser that
+        // never appears must be distinguishable from an intercepted API call
+        // that has not completed; no URL, nonce or credential is recorded.
+        func observe(_ stage: String) {
+            #if DEBUG && targetEnvironment(simulator)
+            if UIAutomation.enabled {
+                DispatchQueue.main.async {
+                    presenter.view.accessibilityIdentifier = "login.oauth.diagnostics"
+                    presenter.view.accessibilityValue = "OAuth stage: \(stage)"
+                    NSLog("UI OAuth stage: %@", stage)
+                }
+            }
+            #endif
+        }
+        observe("start-request")
         Task {
             do {
                 let start = try await AuthService.startDesktopOAuth(provider: provider)
+                observe("start-ready")
                 let startedAt = Date()
                 let callbackUrl: URL = try await withCheckedThrowingContinuation { cont in
                     DispatchQueue.main.async {
                         let session = ASWebAuthenticationSession(
                             url: start.browserUrl, callbackURLScheme: "hark-desktop"
                         ) { url, error in
+                            observe("browser-completed")
                             authSession = nil
                             anchor = nil
                             if let url {
@@ -97,14 +114,18 @@ enum LoginFlow {
                         }
                         let a = AuthAnchor()
                         a.window = presenter.view.window
+                        observe(a.window == nil ? "browser-window-missing" : "browser-window-ready")
                         anchor = a
                         session.presentationContextProvider = a
                         session.prefersEphemeralWebBrowserSession = true
                         authSession = session
                         if !session.start() {
+                            observe("browser-start-rejected")
                             authSession = nil
                             anchor = nil
                             cont.resume(throwing: HarkError("无法拉起 iOS 系统登录窗"))
+                        } else {
+                            observe("browser-start-accepted")
                         }
                     }
                 }
@@ -118,12 +139,15 @@ enum LoginFlow {
                 let raw = try await AuthService.redeemDesktopCode(
                     code: parsed.code, verifier: start.pkce.verifier,
                     region: parsed.region ?? start.region)
+                observe("identity-verification")
                 let account = try await AuthService.finishLogin(
                     store: .shared, raw: raw, existingId: existingId)
                 DispatchQueue.main.async { completion(.success(account)) }
             } catch let e as HarkError {
+                observe("failed")
                 DispatchQueue.main.async { completion(.failure(e)) }
             } catch {
+                observe("failed")
                 DispatchQueue.main.async {
                     completion(.failure(HarkError("Hark 登录未完成：\(HarkAPI.describe(error))")))
                 }
