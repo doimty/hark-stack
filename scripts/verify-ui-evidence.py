@@ -36,6 +36,8 @@ required = [
     "login-email-filled-keyboard", "login-email-complete",
     "login-email-pending-single-submit", "login-email-single-submit-failed",
     "login-email-single-submit-retry", "login-email-single-submit-complete",
+    "login-email-session-pending", "login-email-session-timeout",
+    "login-email-session-retry", "login-email-session-cancelled",
 ]
 required += [f"{screen}-{style}" for style in ["light", "dark"] for screen in [
     "accounts", "accounts-scrolled", "chat-bubbles", "chat-input-keyboard-send",

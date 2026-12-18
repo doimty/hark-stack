@@ -121,6 +121,32 @@ final class HarkStackUITests: XCTestCase {
         add(observation)
     }
 
+    func testStalledEmailSessionTimesOutAndAllowsExplicitRetry() throws {
+        launch(fixtures: ["--fixture-email-probe-timeout"])
+        tap(app.buttons["login.email"])
+        let web = app.webViews["login.webView"]
+        XCTAssertTrue(web.staticTexts["Session probe held"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(web.textFields["邮箱"].exists)
+        XCTAssertFalse(app.alerts["登录失败"].exists)
+        capture("login-email-session-pending")
+
+        // Only this Debug Simulator fixture accelerates the same native timer
+        // to 12 seconds. Unit tests exercise the production 600-second edge.
+        let failure = app.alerts["登录失败"]
+        XCTAssertTrue(failure.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(failure.staticTexts["登录超时，未检测到登录会话，请重试"].exists)
+        XCTAssertFalse(web.exists)
+        capture("login-email-session-timeout")
+        tap(failure.buttons["重试"])
+        XCTAssertTrue(web.textFields["邮箱"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts["登录失败"].exists)
+        capture("login-email-session-retry")
+        tap(app.buttons["login.cancel"])
+        XCTAssertTrue(app.buttons["login.email"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts["登录失败"].exists)
+        capture("login-email-session-cancelled")
+    }
+
     private func refreshObservation(_ scroll: XCUIElement) -> [String: Any] {
         guard let text = scroll.value as? String, let data = text.data(using: .utf8),
               let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }

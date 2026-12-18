@@ -158,12 +158,17 @@ enum UIAutomation {
         return components.url!
     }
 
+    static var holdsEmailSessionProbe: Bool {
+        ProcessInfo.processInfo.arguments.contains("--fixture-email-probe-timeout")
+    }
+
     /// Keep the production form and its submit handler. Replace only fetch;
     /// neither credentials nor CAPTCHA requests leave the simulator.
     static let loginScript = """
     (function () {
       var signedIn = false;
       var controlledEmail = \(ProcessInfo.processInfo.arguments.contains("--fixture-email-single-submit") ? "true" : "false");
+      var holdSessionProbe = \(holdsEmailSessionProbe ? "true" : "false");
       var originalFetch = window.fetch.bind(window);
       window.fetch = function (input) {
         var path = new URL(String(input), 'https://app.hark.com').pathname;
@@ -182,7 +187,17 @@ enum UIAutomation {
           }
           signedIn = true; body = {ok:true};
         }
-        else if (path === '/api/auth/get-session') { body = signedIn ? {user:{id:'ui-fixture'}} : null; }
+        else if (path === '/api/auth/get-session') {
+          if (holdSessionProbe) {
+            if (!document.getElementById('ui.email.probe.pending')) {
+              var marker = document.createElement('p');
+              marker.id = 'ui.email.probe.pending'; marker.textContent = 'Session probe held';
+              document.getElementById('msg').appendChild(marker);
+            }
+            return new Promise(function () {});
+          }
+          body = signedIn ? {user:{id:'ui-fixture'}} : null;
+        }
         else if (path === '/login') { body = ''; }
         else { return Promise.reject(new Error('Unexpected UI fixture request: ' + path)); }
         return Promise.resolve({status:200, text:function () {

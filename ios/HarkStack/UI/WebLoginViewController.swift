@@ -33,8 +33,10 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     private var pollTimer: Timer?
     private var finished = false
     private var checking = false
-    private let startedAt = Date()
-    private let timeout: TimeInterval = 600
+    private let now: () -> TimeInterval
+    private let startedAt: TimeInterval
+    private let timeout: TimeInterval
+    private let makeWebView: (WKWebViewConfiguration) -> WKWebView
     private var popupWebView: WKWebView?
     private var showingFullPage = false
 
@@ -46,7 +48,20 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
     private var blankCheckWork: DispatchWorkItem?
     private let statusLabel = InsetLabel(insets: UIEdgeInsets(top: Theme.Space.regular, left: Theme.Space.page, bottom: Theme.Space.regular, right: Theme.Space.page))
 
-    init(completion: @escaping (Result<String, HarkError>) -> Void) {
+    init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+         timeout: TimeInterval = 600,
+         makeWebView: @escaping (WKWebViewConfiguration) -> WKWebView = {
+             WKWebView(frame: .zero, configuration: $0)
+         },
+         completion: @escaping (Result<String, HarkError>) -> Void) {
+        self.now = now
+        self.startedAt = now()
+        #if DEBUG && targetEnvironment(simulator)
+        self.timeout = UIAutomation.enabled && UIAutomation.holdsEmailSessionProbe ? 12 : timeout
+        #else
+        self.timeout = timeout
+        #endif
+        self.makeWebView = makeWebView
         self.completion = completion
         super.init(nibName: nil, bundle: nil)
     }
@@ -119,7 +134,7 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         config.userContentController.add(self, name: "harkLoginEvent")
         config.userContentController.add(self, name: "harkSessionCheck")
 
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = makeWebView(config)
         webView.accessibilityIdentifier = "login.webView"
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
@@ -227,13 +242,19 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
         pollTimer?.invalidate()
         pollTimer = nil
         blankCheckWork?.cancel()
+        blankCheckWork = nil
+        checking = false
+        webView.stopLoading()
+        popupWebView?.stopLoading()
         webView.configuration.userContentController
             .removeScriptMessageHandler(forName: "harkJsError")
         webView.configuration.userContentController
             .removeScriptMessageHandler(forName: "harkLoginEvent")
         webView.configuration.userContentController
             .removeScriptMessageHandler(forName: "harkSessionCheck")
-        dismiss(animated: true) { [completion] in
+        if presentingViewController != nil {
+            dismiss(animated: true) { [completion] in completion(result) }
+        } else {
             completion(result)
         }
     }
@@ -320,12 +341,15 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
 
     // MARK: session detection + cookie capture
 
-    private func poll() {
-        guard !finished, !checking, !webView.isLoading else { return }
-        if Date().timeIntervalSince(startedAt) > timeout {
+    func poll() {
+        guard !finished else { return }
+        // A page load, JavaScript fetch or cookie capture may never call back.
+        // They must not bypass the deadline or retain the global login lease.
+        if now() - startedAt >= timeout {
             finish(.failure(HarkError("登录超时，未检测到登录会话，请重试")))
             return
         }
+        guard !checking, !webView.isLoading else { return }
         checking = true
         let script = """
         void (async function () {
