@@ -34,6 +34,8 @@ required = [
     "login-welcome-google", "login-google-browser", "login-google-complete",
     "login-apple-browser", "login-apple-complete", "login-email-form",
     "login-email-filled-keyboard", "login-email-complete",
+    "login-email-pending-single-submit", "login-email-single-submit-failed",
+    "login-email-single-submit-retry", "login-email-single-submit-complete",
 ]
 required += [f"{screen}-{style}" for style in ["light", "dark"] for screen in [
     "accounts", "accounts-scrolled", "chat-bubbles", "chat-input-keyboard-send",

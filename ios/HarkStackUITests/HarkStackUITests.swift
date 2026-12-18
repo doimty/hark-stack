@@ -54,6 +54,73 @@ final class HarkStackUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    private func emailFixture(_ path: String, method: String = "GET") throws -> [String: Any] {
+        let completed = expectation(description: "Email fixture " + path)
+        var received: (Data?, URLResponse?, Error?)?
+        var request = URLRequest(url: URL(string: "https://127.0.0.1:8765/email/" + path)!)
+        request.httpMethod = method
+        request.timeoutInterval = 10
+        URLSession.shared.dataTask(with: request) { data, response, error in
+            received = (data, response, error)
+            completed.fulfill()
+        }.resume()
+        XCTAssertEqual(XCTWaiter.wait(for: [completed], timeout: 12), .completed)
+        let value = try XCTUnwrap(received)
+        if let error = value.2 { throw error }
+        let response = try XCTUnwrap(value.1 as? HTTPURLResponse)
+        XCTAssertEqual(response.statusCode, 200)
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(value.0)) as? [String: Any])
+    }
+
+    func testEmailLoginSerializesEnterAndRecoversAfterFailure() throws {
+        _ = try emailFixture("reset", method: "POST")
+        launch(fixtures: ["--fixture-email-single-submit"])
+        tap(app.buttons["login.email"])
+        let web = app.webViews["login.webView"]
+        let email = web.textFields["邮箱"]
+        let password = web.secureTextFields["密码"]
+        tap(email)
+        email.typeText("ui@example.invalid")
+        tap(password)
+        password.typeText("simulator-password")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+
+        // These are real WebKit key events, not injected calls to submit().
+        // The loopback server holds each response until explicitly released.
+        password.typeText("\n")
+        XCTAssertTrue(web.buttons["登录中…"].waitForExistence(timeout: 5))
+        password.typeText("\n\n\n")
+        let pending = try emailFixture("observation")
+        XCTAssertEqual(pending["requests"] as? Int, 1)
+        XCTAssertEqual(pending["pending"] as? Int, 1)
+        XCTAssertFalse(web.buttons["登录中…"].isEnabled)
+        capture("login-email-pending-single-submit")
+
+        _ = try emailFixture("release?status=401", method: "POST")
+        XCTAssertTrue(web.staticTexts["邮箱或密码不正确"].waitForExistence(timeout: 10))
+        XCTAssertTrue(web.buttons["登录"].isEnabled)
+        XCTAssertEqual(email.value as? String, "ui@example.invalid")
+        XCTAssertTrue((password.value as? String)?.isEmpty == false, "A failed request must preserve the password")
+        capture("login-email-single-submit-failed")
+
+        password.typeText("\n\n\n")
+        XCTAssertTrue(web.buttons["登录中…"].waitForExistence(timeout: 5))
+        let retried = try emailFixture("observation")
+        XCTAssertEqual(retried["requests"] as? Int, 2)
+        XCTAssertEqual(retried["pending"] as? Int, 1)
+        capture("login-email-single-submit-retry")
+        _ = try emailFixture("release?status=200", method: "POST")
+        XCTAssertTrue(app.buttons["chat.header"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.alerts["登录失败"].exists)
+        XCTAssertEqual(try emailFixture("observation")["requests"] as? Int, 2)
+        capture("login-email-single-submit-complete")
+
+        let observation = XCTAttachment(string: "Held first request: \(pending)\nExplicit retry: \(retried)")
+        observation.name = "email-single-submit-observation"
+        observation.lifetime = .keepAlways
+        add(observation)
+    }
+
     private func refreshObservation(_ scroll: XCUIElement) -> [String: Any] {
         guard let text = scroll.value as? String, let data = text.data(using: .utf8),
               let value = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }

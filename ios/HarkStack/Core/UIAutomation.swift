@@ -163,10 +163,25 @@ enum UIAutomation {
     static let loginScript = """
     (function () {
       var signedIn = false;
+      var controlledEmail = \(ProcessInfo.processInfo.arguments.contains("--fixture-email-single-submit") ? "true" : "false");
+      var originalFetch = window.fetch.bind(window);
       window.fetch = function (input) {
         var path = new URL(String(input), 'https://app.hark.com').pathname;
         var body = null;
-        if (path === '/api/auth/sign-in/email') { signedIn = true; body = {ok:true}; }
+        if (path === '/api/auth/sign-in/email') {
+          if (controlledEmail) {
+            // Only an empty POST reaches the loopback fixture. It holds the
+            // response until XCUITest releases it; no entered values leave
+            // this WebKit page and no production endpoint is contacted.
+            return originalFetch('https://127.0.0.1:8765/email/sign-in', {
+              method:'POST', credentials:'omit'
+            }).then(function (response) {
+              if (response.status === 200) signedIn = true;
+              return response;
+            });
+          }
+          signedIn = true; body = {ok:true};
+        }
         else if (path === '/api/auth/get-session') { body = signedIn ? {user:{id:'ui-fixture'}} : null; }
         else if (path === '/login') { body = ''; }
         else { return Promise.reject(new Error('Unexpected UI fixture request: ' + path)); }

@@ -29,6 +29,11 @@ jobs:
       - name: Generate project
         working-directory: ios
         run: xcodegen generate
+      - name: Test production email form concurrency and retry
+        run: |
+          set -euo pipefail
+          mkdir -p ios/build/unit-evidence
+          node --test --test-reporter=tap scripts/test-email-form.mjs 2>&1 | tee ios/build/unit-evidence/email-form-tests.log
       - name: Run unit tests (iOS simulator)
         working-directory: ios
         run: |
@@ -71,7 +76,7 @@ jobs:
       - name: Generate project
         working-directory: ios
         run: xcodegen generate
-      - name: Tap login, release-to-refresh, glass tabs, chat and attachments (46 screens)
+      - name: Tap login, release-to-refresh, glass tabs, chat and attachments (50 screens)
         run: bash scripts/run-ios-ui-tests.sh
       - name: Upload UI screenshots and test results (also on failure)
         if: always()

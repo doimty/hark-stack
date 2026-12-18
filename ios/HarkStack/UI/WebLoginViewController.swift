@@ -475,9 +475,9 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
       var CAP_HEADER = 'x-captcha-response';
       var email = document.getElementById('email'), password = document.getElementById('password');
       var go = document.getElementById('go'), msg = document.getElementById('msg');
-      var widgetId = null, pending = null;
+      var widgetId = null, pending = null, submitting = false;
       function report(v) { try { window.webkit.messageHandlers.harkLoginEvent.postMessage(v); } catch (e) {} }
-      function fail(t) { msg.style.color = '#ff3b30'; msg.textContent = t; go.disabled = false; go.textContent = '登录'; }
+      function fail(t) { submitting = false; msg.style.color = '#ff3b30'; msg.textContent = t; go.disabled = false; go.textContent = '登录'; }
       function loadScript(src) {
         return new Promise(function (res, rej) {
           if (document.querySelector('script[src="' + src + '"]')) { res(); return; }
@@ -550,8 +550,13 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
           });
       }
       function submit() {
+        // Disabling the button does not disable Enter in the password field.
+        // Acquire before CAPTCHA/network work; success stays locked until the
+        // native session check takes over, while fail() permits explicit retry.
+        if (submitting) return;
         var e = email.value.trim(), p = password.value;
         if (!e || !p) { fail('请输入邮箱和密码'); return; }
+        submitting = true;
         go.disabled = true; go.textContent = '验证中…'; msg.textContent = '';
         discover().catch(function () { return null; })
           .then(getToken)
@@ -582,7 +587,9 @@ final class WebLoginViewController: UIViewController, WKNavigationDelegate, WKUI
           });
       }
       go.addEventListener('click', submit);
-      password.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') submit(); });
+      password.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); submit(); }
+      });
       discover().catch(function () {}); // warm-up probe; result lands in NSLog
     })();
     </script></body></html>
