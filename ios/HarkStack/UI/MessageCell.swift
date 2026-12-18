@@ -241,13 +241,17 @@ final class MessageCell: UITableViewCell {
     }
 
     func configure(message: ChatMessage, groupFirst: Bool, groupLast: Bool,
-                   legacy: Bool, highlight: String?, cookieHeader: String?, rowWidth: CGFloat) {
+                   legacy: Bool, highlight: String?, cookieHeader: String?, rowWidth: CGFloat,
+                   pendingIsActive: Bool = true) {
         let outgoing = message.isUser
+        let displayState: MessageState? = outgoing && message.state == .pending && !pendingIsActive
+            ? .unknown : message.effectiveState
         let identifier = message.serverId ?? message.clientId ?? String(message.createdAtMs)
         accessibilityIdentifier = "message.\(identifier)"
         textView.accessibilityIdentifier = "message.text.\(identifier)"
         status.accessibilityIdentifier = "message.status.\(identifier)"
-        status.accessibilityValue = message.effectiveState?.rawValue
+        status.accessibilityValue = displayState?.rawValue
+        alertButton.accessibilityIdentifier = "message.recovery.\(identifier)"
         bubble.isOutgoing = outgoing
         bubble.groupFirst = groupFirst
         bubble.groupLast = groupLast
@@ -276,7 +280,7 @@ final class MessageCell: UITableViewCell {
         status.layoutMargins = photoStatus ? UIEdgeInsets(top: Theme.Space.xxs, left: Theme.Space.small,
             bottom: Theme.Space.xxs, right: Theme.Space.small) : .zero
         if outgoing && !legacy {
-            switch message.effectiveState {
+            switch displayState {
             case .pending: ticks.kind = .clock
             case .sent: ticks.kind = .single
             case .synced: ticks.kind = .double
@@ -301,7 +305,7 @@ final class MessageCell: UITableViewCell {
             }
         }
         let showAlert = outgoing && message.clientId != nil
-            && (message.state == .failed || message.state == .unknown)
+            && !legacy && (displayState == .failed || displayState == .unknown)
         alertButton.isHidden = !showAlert
         measure(for: rowWidth)
     }

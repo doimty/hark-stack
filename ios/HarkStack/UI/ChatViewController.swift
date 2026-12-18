@@ -671,6 +671,13 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         }
         updateScrollDown()
         markDisplayedRowsReadIfNeeded()
+        #if DEBUG && targetEnvironment(simulator)
+        if UIAutomation.enabled {
+            let syncing: Bool
+            if case .syncing = syncPhase { syncing = true } else { syncing = false }
+            UIAutomation.observePendingRecovery(in: tableView, busy: busy?.rawValue ?? "", syncing: syncing)
+        }
+        #endif
     }
 
     private func markDisplayedRowsReadIfNeeded() {
@@ -1235,9 +1242,16 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         case .message(let index, let first, let last):
             let cell = tableView.dequeueReusableCell(withIdentifier: "message", for: indexPath) as! MessageCell
             let message = messages[index]
+            let pendingIsActive: Bool
+            if let accountId, let clientId = message.clientId {
+                pendingIsActive = ChatService.shared.isSendingMessage(accountId: accountId, clientId: clientId)
+            } else {
+                pendingIsActive = false
+            }
             cell.configure(message: message, groupFirst: first, groupLast: last,
                            legacy: legacyAccount != nil, highlight: finder.query,
-                           cookieHeader: cachedCookieHeader, rowWidth: tableView.bounds.width)
+                           cookieHeader: cachedCookieHeader, rowWidth: tableView.bounds.width,
+                           pendingIsActive: pendingIsActive)
             cell.onAlert = { [weak self] in self?.showMessageSheet(message: message) }
             cell.onLink = { [weak self] url in self?.openLink(url) }
             if cell.contentView.gestureRecognizers?
@@ -1293,6 +1307,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
 
     private func showMessageSheet(message: ChatMessage) {
         guard let accountId, let clientId = message.clientId else { return }
+        view.endEditing(true)
         let failed = message.state == .failed
         let sheet = SheetViewController(title: failed ? "消息发送失败" : "这条消息未确认送达")
         let body = UILabel()
@@ -1303,7 +1318,7 @@ final class ChatViewController: UIViewController, UITableViewDataSource, UITable
         } else if failed {
             body.text = "重试将发送原消息，保留当前草稿。删除只移除本地记录。"
         } else {
-            body.text = "消息可能已送达，重试可能重复发送。删除只移除本地记录。"
+            body.text = "先核对服务端记录，未找到才重试原消息，当前草稿会保留。消息仍可能重复送达。无法核对时不会重新发送。删除只移除本地记录。"
         }
         body.font = Theme.Font.preview
         body.textColor = Theme.text2

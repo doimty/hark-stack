@@ -60,6 +60,9 @@ final class ChatService {
     private let lock = NSLock()
     private var busy: [String: BusyAction] = [:]
     private var cancellations: [String: () -> Void] = [:]
+    /// Only this service owner's current worker can keep a pending message
+    /// visibly sending. A restored pending record has uncertain delivery.
+    private var activeMessages: [String: String] = [:]
     /// Streaming partial text per account (typing bubble content).
     private var partials: [String: String] = [:]
     var streamingText: [String: String] {
@@ -72,6 +75,15 @@ final class ChatService {
     func busyAction(accountId: String) -> BusyAction? {
         lock.lock(); defer { lock.unlock() }
         return busy[accountId]
+    }
+    func isSendingMessage(accountId: String, clientId: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return activeMessages[accountId] == clientId
+    }
+
+    private func ownPendingMessage(accountId: String, clientId: String) {
+        lock.lock(); defer { lock.unlock() }
+        activeMessages[accountId] = clientId
     }
     var anyBusy: Bool {
         lock.lock(); defer { lock.unlock() }
@@ -187,6 +199,7 @@ final class ChatService {
         busy[id] = nil
         cancellations[id] = nil
         partials[id] = nil
+        activeMessages[id] = nil
         lock.unlock()
         notify(id)
     }
@@ -402,6 +415,7 @@ final class ChatService {
             let session = try dependencies.loadSession(store, account)
             if Task.isCancelled { throw HarkError("已停止等待，本次发送尚未发出。") }
             if !files.isEmpty { try saveAttachments(files, accountId: accountId, clientId: requestId) }
+            ownPendingMessage(accountId: accountId, clientId: requestId)
             do {
                 let label = Self.messageLabel(text, files: files)
                 try store.update(id: accountId) { account in
@@ -430,7 +444,8 @@ final class ChatService {
 
     func canRetry(accountId: String, message: ChatMessage) -> Bool {
         guard message.isUser, let clientId = message.clientId,
-              message.state == .failed || message.state == .unknown else { return false }
+              !isSendingMessage(accountId: accountId, clientId: clientId),
+              message.state == .failed || message.state == .unknown || message.state == .pending else { return false }
         if (try? Self.retryPrompt(message)) != nil { return true }
         guard message.media.isEmpty, message.retryText != nil,
               let url = attachmentURL(accountId: accountId, clientId: clientId) else { return false }
@@ -468,7 +483,7 @@ final class ChatService {
             let session = try dependencies.loadSession(store, account)
             try checkStopped()
             let sink = HarkAPI.CookieSink()
-            if message.state == .unknown {
+            if message.state == .unknown || message.state == .pending {
                 // Check server snapshot first; only resend if no trace.
                 let known = Set(account.messages.compactMap(\.serverId))
                 let outcome = await dependencies.snapshot(session.header, account.threadUrl, known, sink)
@@ -489,10 +504,14 @@ final class ChatService {
                     try? store.update(id: accountId) { $0.expired = true }
                     throw HarkError("请重新登录 Hark")
                 default:
-                    break // Reuse the key; server-side deduplication is still an assumption.
+                    // A local pending record can survive process termination or
+                    // a failed final save after the request reached the server.
+                    // No snapshot is not evidence that the message was absent.
+                    throw HarkError("暂时无法确认这条消息是否已送达，请先同步或稍后重试。本次没有重新发送。")
                 }
             }
             try checkStopped()
+            ownPendingMessage(accountId: accountId, clientId: clientId)
             let fresh = try store.update(id: accountId) { account in
                 if account.approval != nil { throw HarkError("请先处理授权请求") }
                 let current = try MessageMerge.findRetryable(account.messages, clientId: clientId)

@@ -59,7 +59,7 @@ enum UIAutomation {
         requestCounts[path, default: 0] += 1
         if dragging && path == observedPath { requestsWhileDragging += 1 }
         lock.unlock()
-        DispatchQueue.main.async { publishRefreshObservation() }
+        DispatchQueue.main.async { publishRefreshObservation(); publishPendingRecovery() }
     }
 
     private static func publishRefreshObservation() {
@@ -86,6 +86,44 @@ enum UIAutomation {
     static let rotatesSessionStatus = ProcessInfo.processInfo.arguments.contains("--fixture-status-cookie-renewal")
     static let timesOutOAuthBrowser = ProcessInfo.processInfo.arguments.contains("--fixture-oauth-browser-timeout")
     static let reauthenticatesWithoutQuota = ProcessInfo.processInfo.arguments.contains("--fixture-reauth-quota-unavailable")
+    static let recoversPending = ProcessInfo.processInfo.arguments.contains("--fixture-pending-recovery")
+    static let pendingIsOffline = ProcessInfo.processInfo.arguments.contains("--fixture-pending-offline")
+    static let pendingWasDelivered = ProcessInfo.processInfo.arguments.contains("--fixture-pending-delivered")
+    static let holdsPendingSend = ProcessInfo.processInfo.arguments.contains("--fixture-pending-hold-send")
+    private static var recoveredPending: ChatMessage?
+    private static var recoveredKeys: [String] = []
+    private static weak var pendingTranscript: UITableView?
+    private static var pendingSyncing = false
+    private static var pendingBusy = ""
+
+    static func observePendingRecovery(in transcript: UITableView, busy: String, syncing: Bool) {
+        guard recoversPending else { return }
+        pendingTranscript = transcript
+        pendingSyncing = syncing
+        pendingBusy = busy
+        publishPendingRecovery()
+    }
+
+    private static func publishPendingRecovery() {
+        guard let transcript = pendingTranscript else { return }
+        lock.lock()
+        let value: [String: Any] = ["sendRequests": requestCounts["/api/messages/send", default: 0],
+                                  "snapshotRequests": requestCounts["/api/sync/poll", default: 0],
+                                  "originalKey": recoveredPending?.clientId ?? "",
+                                  "postedKeys": recoveredKeys,
+                                  "syncing": pendingSyncing, "busy": pendingBusy]
+        lock.unlock()
+        let data = try! JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])
+        transcript.accessibilityValue = String(data: data, encoding: .utf8)
+    }
+
+    static func shouldFailSnapshot(_ request: URLRequest) -> Bool {
+        guard request.url?.path == "/api/sync/poll" else { return false }
+        lock.lock(); defer { lock.unlock() }
+        // A delivered fixture's first automatic sync is temporarily offline,
+        // then the explicit recovery preflight sees the server record.
+        return failsSync || pendingIsOffline || (pendingWasDelivered && requestCounts["/api/sync/poll", default: 0] == 1)
+    }
     private static let today = UInt64(Calendar.current.startOfDay(for: Date()).timeIntervalSince1970 * 1000)
         + UInt64((9 * 3600 + 41 * 60) * 1000)
     static let initialMessages: [ChatMessage] = {
@@ -113,11 +151,23 @@ enum UIAutomation {
     }()
 
     static func makeStore() -> AccountStore {
+        // The pending-recovery test terminates the real application between
+        // send and completion. Reopen the same real files, never reseed them.
+        let fixtureID = recoversPending
+            ? ProcessInfo.processInfo.environment["UI_TEST_STORE_ID"].flatMap(UUID.init(uuidString:))?.uuidString
+            : nil
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("HarkUITests-" + UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("HarkUITests-" + (fixtureID ?? UUID().uuidString), isDirectory: true)
         let store = AccountStore(directory: directory)
+        if recoversPending, !store.accounts.isEmpty {
+            for account in store.accounts {
+                savePacket(id: account.id, packet: AuthService.packetJSON(subject: account.subject, data: rawCookies))
+                recoveredPending = account.messages.first { $0.isUser && $0.state == .pending }
+            }
+            return store
+        }
         if ProcessInfo.processInfo.arguments.contains("--fixture-accounts") {
-            for index in 0..<((recoversSessionStatus || rotatesSessionStatus || reauthenticatesWithoutQuota) ? 1 : 20) {
+            for index in 0..<((recoversSessionStatus || rotatesSessionStatus || reauthenticatesWithoutQuota || recoversPending) ? 1 : 20) {
                 let id = String(format: "00000000-0000-4000-8000-%012d", index)
                 var messages = initialMessages
                 for i in messages.indices { messages[i].createdAtMs -= UInt64(index * 60_000) }
@@ -258,6 +308,17 @@ enum UIAutomation {
             let json = try JSONSerialization.jsonObject(with: body ?? Data()) as? [String: Any]
             guard let text = json?["message"] as? String,
                   let id = json?["responseMessageId"] as? String else { throw URLError(.badServerResponse) }
+            if recoversPending {
+                // After relaunch, an explicit retry must reuse the exact disk
+                // key and payload rather than creating a new outgoing message.
+                guard let original = recoveredPending, let key = json?["idempotencyKey"] as? String,
+                      key == original.clientId,
+                      text == original.retryText else {
+                    throw HarkError("UI pending recovery changed original message")
+                }
+                recoveredKeys.append(key)
+                DispatchQueue.main.async { publishPendingRecovery() }
+            }
             sent.append(["id": "user-" + id, "role": "user", "content": text])
             sent.append(["id": id, "role": "assistant",
                          "content": holdsGeneration ? "正在整理你的计划…" : "UI reply: " + text,
@@ -268,7 +329,14 @@ enum UIAutomation {
                 ["id": $0.serverId!, "role": $0.role, "content": $0.content,
                  "isStreaming": false, "jobStatus": "completed"] as [String: Any]
             }
-            value = ["frames": [["type": "snapshot", "data": ["messages": initial + sent]]]]
+            let delivered: [[String: Any]]
+            if pendingWasDelivered, let message = recoveredPending {
+                delivered = [
+                    ["id": "recovered-original-user", "role": "user", "content": message.content],
+                    ["id": "recovered-original-reply", "role": "assistant", "content": "UI original already delivered"],
+                ]
+            } else { delivered = [] }
+            value = ["frames": [["type": "snapshot", "data": ["messages": initial + delivered + sent]]]]
         default:
             throw URLError(.unsupportedURL)
         }
@@ -301,7 +369,13 @@ final class UIAutomationProtocol: URLProtocol {
     override func startLoading() {
         UIAutomation.recordRequest(request)
         do {
-            if UIAutomation.failsSync, request.url?.path == "/api/sync/poll" {
+            if UIAutomation.recoversPending, UIAutomation.holdsPendingSend,
+               request.url?.path == "/api/messages/send" {
+                // Leave the actual ChatService worker waiting until XCUITest
+                // terminates the app; the pending record is already on disk.
+                return
+            }
+            if UIAutomation.shouldFailSnapshot(request) {
                 let response = HTTPURLResponse(url: request.url!, statusCode: 503, httpVersion: "HTTP/1.1",
                                                headerFields: ["Content-Type": "application/json"])!
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

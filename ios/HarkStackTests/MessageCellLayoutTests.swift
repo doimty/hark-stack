@@ -124,4 +124,37 @@ final class MessageCellLayoutTests: XCTestCase {
             }
         }
     }
+
+    @MainActor func testOrphanedPendingShowsRecoveryWhileLivePendingAndArchiveDoNot() throws {
+        let cell = MessageCell(style: .default, reuseIdentifier: "recovery")
+        let message = ChatMessage.pendingUser(clientId: "orphan", content: "Original", retryText: "Original")
+        func configure(active: Bool, legacy: Bool = false) {
+            cell.configure(message: message, groupFirst: true, groupLast: true, legacy: legacy,
+                           highlight: nil, cookieHeader: nil, rowWidth: 390, pendingIsActive: active)
+        }
+        configure(active: true)
+        let action = try XCTUnwrap(cell.contentView.subviews.compactMap { $0 as? UIButton }.first)
+        let bubble = try XCTUnwrap(cell.contentView.subviews.compactMap { $0 as? BubbleView }.first)
+        let status = try XCTUnwrap(bubble.subviews.compactMap { $0 as? UIStackView }.first {
+            $0.accessibilityIdentifier == "message.status.orphan"
+        })
+        let ticks = try XCTUnwrap(status.arrangedSubviews.compactMap { $0 as? TicksView }.first)
+        XCTAssertTrue(action.isHidden)
+        XCTAssertEqual(status.accessibilityValue, "pending")
+        XCTAssertEqual(ticks.kind, .clock)
+        configure(active: false)
+        XCTAssertFalse(action.isHidden)
+        XCTAssertEqual(action.accessibilityIdentifier, "message.recovery.orphan")
+        XCTAssertEqual(status.accessibilityValue, "unknown")
+        XCTAssertEqual(ticks.kind, .none)
+        var handled = 0
+        cell.onAlert = { handled += 1 }
+        action.sendActions(for: .touchUpInside)
+        XCTAssertEqual(handled, 1)
+        configure(active: false, legacy: true)
+        XCTAssertTrue(action.isHidden)
+        configure(active: true)
+        XCTAssertTrue(action.isHidden)
+        XCTAssertEqual(ticks.kind, .clock)
+    }
 }

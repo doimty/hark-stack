@@ -20,13 +20,15 @@ final class HarkStackUITests: XCTestCase {
         }
     }
 
-    private func launch(accounts: Bool = false, dark: Bool = false, fixtures: [String] = []) {
+    private func launch(accounts: Bool = false, dark: Bool = false, fixtures: [String] = [],
+                        environment: [String: String] = [:]) {
         app?.terminate()
         app = XCUIApplication()
         app.launchArguments = ["--uitesting", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if accounts { app.launchArguments.append("--fixture-accounts") }
         app.launchArguments += fixtures
         app.launchEnvironment["UI_TEST_STYLE"] = dark ? "dark" : "light"
+        app.launchEnvironment.merge(environment) { _, new in new }
         app.launch()
         XCTAssertEqual(app.state, .runningForeground)
     }
@@ -247,6 +249,97 @@ final class HarkStackUITests: XCTestCase {
         XCTAssertTrue(reply.waitForExistence(timeout: 20), app.debugDescription)
         XCTAssertFalse(app.buttons["login.google"].exists)
         capture("reauth-quota-sent")
+    }
+
+    func testInterruptedPendingRecoversOriginalMessageAndPreservesDraft() throws {
+        for delivered in [false, true] {
+            let original = delivered ? "Original already delivered" : "Original interrupted send"
+            let storeID = UUID().uuidString
+            launch(accounts: true, fixtures: ["--fixture-pending-recovery", "--fixture-pending-hold-send"],
+                   environment: ["UI_TEST_STORE_ID": storeID])
+            tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
+            let input = app.textViews["chat.input"]
+            tap(input)
+            input.typeText(original)
+            tap(app.buttons["chat.send"])
+            let transcript = app.tables["chat.messages"]
+            func observation() throws -> [String: Any] {
+                let text = try XCTUnwrap(transcript.value as? String)
+                return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+            }
+            let waiting = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                (try? observation()["sendRequests"] as? Int) == 1
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [waiting], timeout: 15), .completed)
+            XCTAssertEqual(app.buttons["chat.send"].label, "停止等待")
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "message.recovery.")).firstMatch.exists)
+            if !delivered { capture("pending-live-before-termination") }
+            app.terminate()
+            app.launchArguments.removeAll { $0 == "--fixture-pending-hold-send" }
+            app.launchArguments.append("--fixture-pending-offline")
+            app.launch()
+            tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
+            let recovery = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "message.recovery.")).firstMatch
+            XCTAssertTrue(recovery.waitForExistence(timeout: 15))
+            XCTAssertTrue(app.staticTexts["notice.message"].waitForExistence(timeout: 15))
+            let pending = try observation()
+            XCTAssertEqual(pending["sendRequests"] as? Int, 0, "Relaunch must never automatically resend")
+            let key = try XCTUnwrap(pending["originalKey"] as? String)
+            XCTAssertNotNil(UUID(uuidString: key))
+            XCTAssertEqual(recovery.identifier, "message.recovery." + key)
+            tap(app.buttons["notice.close"])
+            if !delivered {
+                tap(input)
+                input.typeText("Keep my new draft")
+                capture("pending-reopened-uncertain")
+                tap(recovery)
+                XCTAssertTrue(app.staticTexts["这条消息未确认送达"].exists)
+                XCTAssertTrue(app.buttons["重试发送"].isEnabled)
+                capture("pending-recovery-sheet")
+                tap(app.buttons["重试发送"])
+                let notice = app.staticTexts["notice.message"]
+                XCTAssertTrue(notice.waitForExistence(timeout: 15))
+                XCTAssertTrue(notice.label.contains("本次没有重新发送"), notice.label)
+                XCTAssertEqual(try observation()["sendRequests"] as? Int, 0)
+                XCTAssertEqual(input.value as? String, "Keep my new draft")
+                XCTAssertTrue(recovery.exists)
+                capture("pending-preflight-unavailable")
+            }
+
+            app.terminate()
+            app.launchArguments.removeAll { $0 == "--fixture-pending-offline" }
+            if delivered { app.launchArguments.append("--fixture-pending-delivered") }
+            app.launch()
+            tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
+            XCTAssertTrue(recovery.waitForExistence(timeout: 15))
+            // The non-delivered variant's automatic snapshot succeeds. The
+            // delivered variant fails once, then succeeds at explicit preflight.
+            let available = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard let value = try? observation() else { return false }
+                return recovery.isHittable && (value["snapshotRequests"] as? Int ?? 0) >= 1
+                    && value["syncing"] as? Bool == false && value["busy"] as? String == ""
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [available], timeout: 15), .completed)
+            if app.buttons["notice.close"].exists { tap(app.buttons["notice.close"]) }
+            tap(input)
+            input.typeText("Keep my new draft")
+            tap(recovery)
+            tap(app.buttons["重试发送"])
+            let replyText = delivered ? "UI original already delivered" : "UI reply: " + original
+            XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value == %@", replyText)).firstMatch.waitForExistence(timeout: 20))
+            XCTAssertEqual(input.value as? String, "Keep my new draft")
+            XCTAssertFalse(recovery.exists)
+            let settled = try observation()
+            XCTAssertEqual(settled["sendRequests"] as? Int, delivered ? 0 : 1)
+            XCTAssertEqual(settled["postedKeys"] as? [String], delivered ? [] : [key])
+            let originalCells = app.textViews.matching(NSPredicate(format: "value == %@", original))
+            XCTAssertEqual(originalCells.count, 1)
+            let report = XCTAttachment(string: "Pending before explicit retry: \(pending)\nSettled: \(settled)\nDraft: \(input.value ?? "")")
+            report.name = delivered ? "pending-confirmed-observation" : "pending-retried-observation"
+            report.lifetime = .keepAlways
+            add(report)
+            capture(delivered ? "pending-server-confirmed" : "pending-retry-complete")
+        }
     }
 
     func testMalformedSessionResponseCanRefreshAndSendWithoutReauthentication() {
