@@ -88,6 +88,8 @@ enum UIAutomation {
     static let reauthenticatesWithoutQuota = ProcessInfo.processInfo.arguments.contains("--fixture-reauth-quota-unavailable")
     static let recoversPending = ProcessInfo.processInfo.arguments.contains("--fixture-pending-recovery")
     static let pendingIsOffline = ProcessInfo.processInfo.arguments.contains("--fixture-pending-offline")
+    static let pendingHasNoUpdates = ProcessInfo.processInfo.arguments.contains("--fixture-pending-no-updates")
+    static let pendingHasMalformedHistory = ProcessInfo.processInfo.arguments.contains("--fixture-pending-malformed-history")
     static let pendingWasDelivered = ProcessInfo.processInfo.arguments.contains("--fixture-pending-delivered")
     static let holdsPendingSend = ProcessInfo.processInfo.arguments.contains("--fixture-pending-hold-send")
     private static var recoveredPending: ChatMessage?
@@ -325,6 +327,16 @@ enum UIAutomation {
                          "isStreaming": holdsGeneration, "jobStatus": holdsGeneration ? "running" : "completed"])
             value = ["ok": true]
         case "/api/sync/poll":
+            if pendingHasNoUpdates {
+                value = ["frames": [["type": "heartbeat"], ["type": "patches", "data": []]]]
+                break
+            }
+            if pendingHasMalformedHistory {
+                // HTTP 200 must not turn a dropped history record into proof
+                // that an uncertain outgoing message was never delivered.
+                value = ["frames": [["type": "snapshot", "data": ["messages": [7]]]]]
+                break
+            }
             let initial = initialMessages.map {
                 ["id": $0.serverId!, "role": $0.role, "content": $0.content,
                  "isStreaming": false, "jobStatus": "completed"] as [String: Any]

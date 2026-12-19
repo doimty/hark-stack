@@ -19,6 +19,9 @@ struct ServerSnapshot {
     var messages: [ServerChatMessage]
     var threadUrl: String?
     var notice: String?
+    /// True only when the response contained a structurally complete history.
+    /// Poll heartbeats and no-update frames cannot prove that a message is absent.
+    var hasCompleteMessageHistory: Bool = false
 }
 
 /// Port of protocol_hark.rs chat operations: main conversation, upload,

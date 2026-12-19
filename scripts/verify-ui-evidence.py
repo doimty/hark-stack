@@ -43,6 +43,7 @@ required = [
     "reauth-quota-expired", "reauth-quota-preserved", "reauth-quota-refreshed", "reauth-quota-sent",
     "pending-live-before-termination", "pending-reopened-uncertain", "pending-recovery-sheet",
     "pending-preflight-unavailable", "pending-server-confirmed", "pending-retry-complete",
+    "pending-preflight-no-updates", "pending-preflight-malformed-history",
     "session-response-unconfirmed", "session-response-recovered-quota",
     "session-response-recovered-account", "session-response-recovered-send",
     "status-cookie-renewed-first", "status-cookie-renewed-second", "status-cookie-renewed-send",

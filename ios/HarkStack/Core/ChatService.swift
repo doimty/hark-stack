@@ -492,6 +492,16 @@ final class ChatService {
                 try checkStopped()
                 switch outcome {
                 case .ok(let snapshot):
+                    // Positive evidence can confirm delivery even when the poll
+                    // returned only patches. Absence requires a valid full history.
+                    var preview = account.messages
+                    MessageMerge.mergeServerSnapshot(&preview, snapshot: snapshot.messages)
+                    let confirmedInSnapshot = preview.contains {
+                        $0.clientId == clientId && $0.state == .synced
+                    }
+                    guard confirmedInSnapshot || snapshot.hasCompleteMessageHistory else {
+                        throw HarkError("尚未取得可核对的完整对话记录，请稍后同步再试。本次没有重新发送。")
+                    }
                     let merged = try mergeSnapshot(snapshot, accountId: accountId)
                     let synced = merged.messages.contains {
                         $0.clientId == clientId && $0.state == .synced

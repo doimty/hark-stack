@@ -370,7 +370,7 @@ extension ChatProtocol {
     // MARK: snapshot
 
     enum SnapshotFetch {
-        case frames([[String: Any]])
+        case frames([[String: Any]], hasCompleteMessageHistory: Bool)
         case needsAuth
         case notFound
         case unavailable(String)
@@ -392,18 +392,96 @@ extension ChatProtocol {
         if !resp.isSuccess { return .unavailable("Hark 同步接口返回 HTTP \(resp.status)") }
         guard let json = resp.json else { return .unavailable("Hark 同步响应无效") }
         var frames: [[String: Any]] = []
-        if let arr = JSONValue.array(json["frames"]) {
-            for fr in arr {
-                if let raw = fr as? String,
-                   let data = raw.data(using: .utf8),
-                   let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-                    frames.append(parsed)
-                } else if let obj = fr as? [String: Any] {
-                    frames.append(obj)
+        let rawFrames = JSONValue.array(json["frames"])
+        var fullyDecoded = rawFrames != nil
+        for raw in rawFrames ?? [] {
+            let frame: [String: Any]?
+            if let encoded = raw as? String, let data = encoded.data(using: .utf8) {
+                frame = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            } else {
+                frame = raw as? [String: Any]
+            }
+            if let frame { frames.append(frame) }
+            else { fullyDecoded = false }
+        }
+        let completeHistory = fullyDecoded && hasUsableMessageSnapshot(frames)
+        return .frames(frames, hasCompleteMessageHistory: completeHistory)
+    }
+
+    /// A full history is the only negative evidence accepted before retrying an
+    /// uncertain send. Heartbeats, empty patches and malformed/dropped records
+    /// may still be useful to an ordinary sync, but cannot prove absence.
+    static func hasUsableMessageSnapshot(_ frames: [[String: Any]]) -> Bool {
+        var foundSnapshot = false
+        for frame in frames {
+            let kind = JSONValue.string(frame["type"]) ?? ""
+            if kind == "snapshot" {
+                let data: [String: Any]
+                if let rawData = frame["data"] {
+                    guard let object = rawData as? [String: Any] else { return false }
+                    data = object
+                } else {
+                    data = frame
+                }
+                if let messages = data["messages"] as? [Any] {
+                    for value in messages {
+                        guard let message = value as? [String: Any],
+                              usableSnapshotRecord(message, fallbackId: nil) else { return false }
+                    }
+                } else if let messages = data["messages"] as? [String: Any] {
+                    for (id, value) in messages {
+                        guard let message = value as? [String: Any],
+                              usableSnapshotRecord(message, fallbackId: id) else { return false }
+                    }
+                } else {
+                    return false
+                }
+                foundSnapshot = true
+            } else if kind == "patches" {
+                guard let patches = JSONValue.array(frame["data"])
+                    ?? JSONValue.array(frame["patches"]) else { return false }
+                for value in patches {
+                    guard let patch = value as? [String: Any] else { return false }
+                    let operation = JSONValue.string(patch["op"]) ?? ""
+                    if operation == "entry_add" || operation == "message_add" {
+                        if (JSONValue.string(patch["entry"]) ?? "message") != "message" { continue }
+                        let fallbackId = JSONValue.trimmedString(patch["id"])
+                            ?? JSONValue.trimmedString(patch["messageId"])
+                        guard let message = JSONValue.dict(patch["value"])
+                            ?? JSONValue.dict(patch["message"]),
+                              usableSnapshotRecord(message, fallbackId: fallbackId) else { return false }
+                    } else if operation == "message_update" {
+                        guard JSONValue.trimmedString(patch["id"]) != nil
+                            || JSONValue.trimmedString(patch["messageId"]) != nil else { return false }
+                        if let fields = patch["fields"], !(fields is [String: Any]) { return false }
+                    }
                 }
             }
         }
-        return .frames(frames)
+        return foundSnapshot
+    }
+
+    private static func usableSnapshotRecord(_ record: [String: Any], fallbackId: String?) -> Bool {
+        let id = JSONValue.trimmedString(record["id"]) ?? fallbackId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let id, !id.isEmpty, let role = JSONValue.string(record["role"]) else { return false }
+        for field in ["content", "text", "message"] {
+            if let value = record[field], !(value is String) { return false }
+        }
+        for field in ["artifacts", "attachments"] {
+            if let value = record[field] {
+                guard let items = value as? [Any], items.allSatisfy({ $0 is [String: Any] }) else { return false }
+            }
+        }
+        if role.lowercased() == "user" {
+            let content = JSONValue.string(record["content"])
+                ?? JSONValue.string(record["text"])
+                ?? JSONValue.string(record["message"])
+                ?? ""
+            // A blank user record could be an attachment-only interrupted send.
+            // It cannot prove that this client's uncertain message is absent.
+            guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        }
+        return true
     }
 
     static func orderedSnapshotMessages(frames: [[String: Any]], cid: String) -> [HarkMsgState] {
@@ -489,10 +567,17 @@ extension ChatProtocol {
     static func fetchChatSnapshot(cookieHeader: String, boundThreadUrl: String?,
                                   timezone: String?, knownServerIds: Set<String>,
                                   sink: HarkAPI.CookieSink?) async -> ProtocolOutcome<ServerSnapshot> {
+        await fetchChatSnapshot(api: HarkAPI(timeout: 35), cookieHeader: cookieHeader,
+                                boundThreadUrl: boundThreadUrl, timezone: timezone,
+                                knownServerIds: knownServerIds, sink: sink)
+    }
+
+    static func fetchChatSnapshot(api: HarkAPI, cookieHeader: String, boundThreadUrl: String?,
+                                  timezone: String?, knownServerIds: Set<String>,
+                                  sink: HarkAPI.CookieSink?) async -> ProtocolOutcome<ServerSnapshot> {
         if cookieHeader.trimmingCharacters(in: .whitespaces).isEmpty {
             return .needsAuth("缺少 Hark 登录 Cookie")
         }
-        let api = HarkAPI(timeout: 35)
         let tz = (timezone?.trimmingCharacters(in: .whitespaces).isEmpty == false)
             ? timezone! : "Asia/Shanghai"
         let managerId = UUID().uuidString.lowercased()
@@ -500,6 +585,7 @@ extension ChatProtocol {
         var notice: String?
         var cid = ""
         var frames: [[String: Any]] = []
+        var hasCompleteMessageHistory = false
 
         func mainFrames() async -> ProtocolOutcome<ServerSnapshot>? {
             switch await fetchMainConversation(api: api, cookieHeader: cookieHeader, tz: tz, sink: sink) {
@@ -507,7 +593,8 @@ extension ChatProtocol {
                 cid = main
                 switch await fetchSnapshotFrames(api: api, cookieHeader: cookieHeader,
                                                  cid: main, managerId: managerId, sink: sink) {
-                case .frames(let f): frames = f; return nil
+                case .frames(let f, let complete):
+                    frames = f; hasCompleteMessageHistory = complete; return nil
                 case .needsAuth: return .needsAuth("Hark 登录已过期")
                 case .notFound: return .unavailable("Hark 主会话不可用")
                 case .unavailable(let m): return .unavailable(m)
@@ -521,8 +608,8 @@ extension ChatProtocol {
         if let boundCid {
             switch await fetchSnapshotFrames(api: api, cookieHeader: cookieHeader,
                                              cid: boundCid, managerId: managerId, sink: sink) {
-            case .frames(let f):
-                cid = boundCid; frames = f
+            case .frames(let f, let complete):
+                cid = boundCid; frames = f; hasCompleteMessageHistory = complete
             case .needsAuth:
                 return .needsAuth("Hark 登录已过期")
             case .unavailable(let m):
@@ -559,7 +646,8 @@ extension ChatProtocol {
         }
         return .ok(ServerSnapshot(messages: messages,
                                   threadUrl: "https://app.hark.com/chat/\(cid)",
-                                  notice: notice))
+                                  notice: notice,
+                                  hasCompleteMessageHistory: hasCompleteMessageHistory))
     }
 
     // MARK: media

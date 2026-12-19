@@ -98,7 +98,8 @@ final class PendingRecoveryTests: XCTestCase {
             snapshots += 1
             XCTAssertEqual(sends, 0)
             XCTAssertFalse(service.isSendingMessage(accountId: account.id, clientId: key))
-            return .ok(ServerSnapshot(messages: [], threadUrl: freshThread, notice: nil))
+            return .ok(ServerSnapshot(messages: [], threadUrl: freshThread, notice: nil,
+                                      hasCompleteMessageHistory: true))
         }
         dependencies.send = { _, text, files, thread, clientId, _, _ in
             sends += 1
@@ -228,7 +229,9 @@ final class PendingRecoveryTests: XCTestCase {
         let (directory, store, account) = try fixture()
         defer { try? FileManager.default.removeItem(at: directory) }
         var dependencies = dependencies()
-        dependencies.snapshot = { _, _, _, _ in .ok(ServerSnapshot(messages: [], threadUrl: nil, notice: nil)) }
+        dependencies.snapshot = { _, _, _, _ in
+            .ok(ServerSnapshot(messages: [], threadUrl: nil, notice: nil, hasCompleteMessageHistory: true))
+        }
         let service = ChatService(store: store, dependencies: dependencies)
         _ = try blockWrites(directory)
         do {
@@ -263,7 +266,9 @@ final class PendingRecoveryTests: XCTestCase {
         let key = try XCTUnwrap(pending.clientId)
         XCTAssertEqual(pending.state, .pending)
         var sends = 0
-        dependencies.snapshot = { _, _, _, _ in .ok(ServerSnapshot(messages: [], threadUrl: nil, notice: nil)) }
+        dependencies.snapshot = { _, _, _, _ in
+            .ok(ServerSnapshot(messages: [], threadUrl: nil, notice: nil, hasCompleteMessageHistory: true))
+        }
         dependencies.send = { _, text, files, _, clientId, _, _ in
             sends += 1
             XCTAssertEqual(clientId, key)

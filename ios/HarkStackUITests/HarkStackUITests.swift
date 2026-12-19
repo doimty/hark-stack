@@ -304,10 +304,52 @@ final class HarkStackUITests: XCTestCase {
                 XCTAssertEqual(input.value as? String, "Keep my new draft")
                 XCTAssertTrue(recovery.exists)
                 capture("pending-preflight-unavailable")
+
+                for (fixture, screenshot) in [
+                    ("--fixture-pending-no-updates", "pending-preflight-no-updates"),
+                    ("--fixture-pending-malformed-history", "pending-preflight-malformed-history"),
+                ] {
+                    app.terminate()
+                    app.launchArguments.removeAll {
+                        ["--fixture-pending-offline", "--fixture-pending-no-updates", "--fixture-pending-malformed-history"].contains($0)
+                    }
+                    app.launchArguments.append(fixture)
+                    app.launch()
+                    tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])
+                    XCTAssertTrue(recovery.waitForExistence(timeout: 15))
+                    let idle = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                        guard let value = try? observation() else { return false }
+                        return value["syncing"] as? Bool == false && value["busy"] as? String == ""
+                            && (value["snapshotRequests"] as? Int ?? 0) >= 1
+                    }, object: nil)
+                    XCTAssertEqual(XCTWaiter.wait(for: [idle], timeout: 15), .completed)
+                    tap(input)
+                    input.typeText("Keep my new draft")
+                    let before = try observation()
+                    tap(recovery)
+                    tap(app.buttons["重试发送"])
+                    XCTAssertTrue(notice.waitForExistence(timeout: 15))
+                    XCTAssertTrue(notice.label.contains("尚未取得可核对的完整对话记录"), notice.label)
+                    let after = try observation()
+                    XCTAssertEqual(after["sendRequests"] as? Int, 0)
+                    XCTAssertEqual(after["postedKeys"] as? [String], [])
+                    XCTAssertGreaterThan(after["snapshotRequests"] as? Int ?? 0,
+                                         before["snapshotRequests"] as? Int ?? 0)
+                    XCTAssertEqual(after["originalKey"] as? String, key)
+                    XCTAssertEqual(input.value as? String, "Keep my new draft")
+                    XCTAssertTrue(recovery.exists)
+                    let report = XCTAttachment(string: "Before: \(before)\nAfter: \(after)\nDraft: \(input.value ?? "")")
+                    report.name = screenshot + "-observation"
+                    report.lifetime = .keepAlways
+                    add(report)
+                    capture(screenshot)
+                }
             }
 
             app.terminate()
-            app.launchArguments.removeAll { $0 == "--fixture-pending-offline" }
+            app.launchArguments.removeAll {
+                ["--fixture-pending-offline", "--fixture-pending-no-updates", "--fixture-pending-malformed-history"].contains($0)
+            }
             if delivered { app.launchArguments.append("--fixture-pending-delivered") }
             app.launch()
             tap(app.tables["accounts.list"].cells["account.00000000-0000-4000-8000-000000000000"])

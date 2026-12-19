@@ -273,7 +273,8 @@ final class ChatFlowReliabilityTests: XCTestCase {
         var deps = fakeDependencies()
         var sends = 0
         deps.snapshot = { _, _, _, _ in
-            .ok(ServerSnapshot(messages: [], threadUrl: freshURL, notice: nil))
+            .ok(ServerSnapshot(messages: [], threadUrl: freshURL, notice: nil,
+                               hasCompleteMessageHistory: true))
         }
         deps.send = { _, text, files, threadURL, key, _, _ in
             sends += 1
